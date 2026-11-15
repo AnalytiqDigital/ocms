@@ -1,0 +1,26 @@
+# Local smoke-test overlay. Not used in production.
+#
+# Layers on top of docker-compose.yml so this stack can run on a workstation
+# next to the older dev stack:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml \
+#     --env-file .env up -d --build
+#
+# It only renames the containers and the project, so the dev stack's
+# ocms-postgres / ocms-pgadmin keep running untouched. Ports, bindings, and
+# secrets still come from .env.
+name: ocms-lan
+
+services:
+  postgres:
+    container_name: ocms-lan-postgres
+  redis:
+    container_name: ocms-lan-redis
+  backend:
+    container_name: ocms-lan-backend
+  celery_worker:
+    container_name: ocms-lan-celery-worker
+  celery_beat:
+    container_name: ocms-lan-celery-beat
+  frontend:
+    container_name: ocms-lan-frontend

@@ -1,0 +1,7 @@
+# Keep local build output and secrets out of the Vercel upload.
+dist/
+node_modules/
+coverage/
+.env
+.env.local
+.env.*.local

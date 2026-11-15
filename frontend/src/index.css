@@ -1,0 +1,129 @@
+@import "tailwindcss";
+
+@theme {
+  /* Locally installed faces only: the production LAN has no internet access,
+     so no webfont is fetched at runtime. Drop woff2 files into public/fonts
+     and add @font-face rules here to restore the original brand fonts. */
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans", "Liberation Sans", Arial, sans-serif;
+  --font-display: "Arial Narrow", "Liberation Sans Narrow", "Roboto Condensed", "Noto Sans", ui-sans-serif, sans-serif;
+
+  --color-forest-950: #04150f;
+  --color-forest-900: #0b2e21;
+  --color-forest-800: #103a2b;
+  --color-forest-700: #164936;
+  --color-forest-600: #1e5a43;
+  --color-forest-500: #2a7055;
+
+  --color-military-700: #3d4b2c;
+  --color-military-600: #4f6133;
+  --color-military-500: #647a45;
+  --color-military-400: #80955e;
+
+  --color-gold-600: #a98b36;
+  --color-gold-500: #c8a951;
+  --color-gold-400: #d8bc6d;
+  --color-gold-300: #e7d39c;
+  --color-gold-200: #f0e4bf;
+
+  --color-cream-50: #fbf9f3;
+  --color-cream-100: #f5f1e6;
+  --color-cream-200: #e7dfcd;
+  --color-cream-300: #d8cdb6;
+
+  --color-ink-900: #18211b;
+  --color-ink-700: #34443a;
+  --color-ink-600: #506257;
+  --color-ink-500: #6b7d71;
+
+  --shadow-card: 0 1px 2px rgb(6 26 19 / 0.04), 0 8px 24px -16px rgb(6 26 19 / 0.18);
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    @apply bg-cream-50 font-sans text-ink-900;
+  }
+
+  ::selection {
+    @apply bg-gold-300/70 text-forest-950;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-gold-500);
+    outline-offset: 2px;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+}
+
+@layer components {
+  .ocms-card {
+    @apply rounded-xl border border-cream-200/90 bg-white shadow-card;
+  }
+
+  .ocms-label {
+    @apply mb-1.5 block text-[13px] font-medium text-ink-700;
+  }
+
+  .ocms-input {
+    @apply w-full rounded-lg border border-cream-300 bg-cream-50/60 px-3.5 py-2.5 text-sm text-ink-900 outline-none transition placeholder:text-ink-500/60 focus:border-gold-500 focus:bg-white focus:ring-4 focus:ring-gold-500/15;
+  }
+
+  .ocms-input-invalid {
+    @apply border-red-400 focus:border-red-500 focus:ring-red-500/10;
+  }
+
+  .ocms-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-forest-800 px-4 py-2.5 text-sm font-semibold text-cream-50 transition-colors hover:bg-forest-700 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .ocms-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-cream-300 bg-white px-4 py-2.5 text-sm font-semibold text-forest-800 transition-colors hover:border-gold-400 hover:bg-cream-50 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .ocms-eyebrow {
+    @apply text-[11px] font-semibold uppercase tracking-[0.18em] text-gold-600;
+  }
+}
+
+.sidebar-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(200 169 81 / 0.25) transparent;
+}
+
+.sidebar-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: rgb(200 169 81 / 0.25);
+}
+
+.ocms-grid-pattern {
+  background-image:
+    linear-gradient(to right, rgb(200 169 81 / 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(200 169 81 / 0.07) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,13 @@
+# Files that must never be uploaded to Vercel from the backend project.
+# The Python bundle is capped at 500 MB, and .env holds real secrets.
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+tests/
+ocms_backend.egg-info/
+*.sqlite3
+infra/

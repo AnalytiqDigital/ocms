@@ -1,0 +1,375 @@
+# Deploying OCMS to Vercel for initial testing
+
+Two Vercel projects, one managed Postgres database:
+
+```
+Browser
+  │
+  ├── https://ocms-web.vercel.app      → frontend/   (Vite + React, static)
+  │        fetch → VITE_API_BASE_URL
+  │
+  └── https://ocms-api.vercel.app      → backend/    (FastAPI as one Vercel Function)
+           asyncpg → DATABASE_URL
+                        │
+                        └── Neon / Supabase Postgres (cloud)
+```
+
+Migrations and seeding run **from your PC**, not from Vercel. The deployed API only
+reads and writes data; it never creates tables.
+
+Every command below is PowerShell and assumes you start in the repository folder
+(`C:\Users\emman\Documents\Qoder\2026-11-11\11a6467a`).
+
+---
+
+## 0. What you need
+
+| Item | Why |
+| --- | --- |
+| A Vercel account (Hobby is enough) | Hosts both projects |
+| Node.js 20+ | Runs the `vercel` CLI through `npx` |
+| Python 3.12 venv at `backend\.venv` | Runs migrations and the seed script |
+| A free Neon or Supabase project | Postgres with an external connection string |
+
+You do **not** need the repository in GitHub. The CLI uploads the folders you point
+it at, which is the simplest path while this checkout lives under `C:\Users\emman`.
+
+---
+
+## 1. Create the cloud database (Neon)
+
+1. Sign in at <https://neon.com> → **New Project**.
+2. Pick the region closest to your testers (for Nigeria: `eu-central-1` / Frankfurt).
+3. Name the database `ocms`.
+4. Copy the **connection string** from the dashboard. It looks like:
+
+```text
+postgresql://ocms_owner:AbC123@ep-cool-db-123456.eu-central-1.aws.neon.tech/ocms?sslmode=require
+```
+
+Neon free tier suspends an inactive project after a few minutes; the first request
+after a nap wakes it up (one slow request, then normal).
+
+**Supabase alternative.** Project → Settings → Database → Connection string →
+URI. Use the session pooler on port `5432`:
+
+```text
+postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
+```
+
+Free Supabase projects pause after 7 days of inactivity and must be resumed from the
+dashboard.
+
+> `?sslmode=require` is fine to paste as-is. `app/core/config.py` rewrites it to
+> asyncpg's `?ssl=require`; asyncpg does not accept the libpq spelling.
+
+---
+
+## 2. Create the tables (Alembic, from your PC)
+
+Open a **new** PowerShell window, because the next command sets an environment
+variable for this window only:
+
+```powershell
+$env:DATABASE_URL = "postgresql://ocms_owner:AbC123@ep-cool-db-123456.eu-central-1.aws.neon.tech/ocms?sslmode=require"
+cd C:\Users\emman\Documents\Qoder\2026-11-11\11a6467a\backend
+.venv\Scripts\python.exe -m alembic upgrade head
+.venv\Scripts\python.exe -m alembic current
+```
+
+What each line does:
+
+- `$env:DATABASE_URL = "..."` — sets the target database for this window. It
+  overrides `backend\.env`, so local development is untouched.
+- `-m alembic upgrade head` — applies migrations `0001`→`0008` in order.
+- `-m alembic current` — prints the revision now installed; expect `0008_audit_logs (head)`.
+
+If this fails, nothing else will work: check that the host is reachable and the
+password has no unescaped `@` or `?` (URL-encode those as `%40` / `%3F`).
+
+---
+
+## 3. Seed reference data and the first Super Admin (from your PC)
+
+Still in the same window:
+
+```powershell
+cd C:\Users\emman\Documents\Qoder\2026-11-11\11a6467a\backend
+.venv\Scripts\python.exe -m scripts.seed_deployment `
+  --email "ocms.admin@example.org" `
+  --password "Choose-A-Unique-Passphrase-2026" `
+  --first-name "Amaka" --last-name "Obi" --rank "Colonel"
+```
+
+The script prints the host it is about to write to, then a summary. It seeds, in one
+idempotent transaction:
+
+- 7 system roles and the permission catalogue,
+- Nigerian Army ranks, corps, departments, units, and officer types,
+- course categories and the legacy course catalogue,
+- one active Super Admin holding every permission.
+
+Safety rules built into the script (PT-8.03):
+
+- it refuses the shipped development password `Admin@OCMS2026` unless you pass
+  `--allow-default-password`,
+- it refuses passwords shorter than 12 characters,
+- it stops before opening a connection if the e-mail is malformed.
+
+Re-running it is safe: existing rows are updated, and the Super Admin is only
+created once. Omit `--password` and set `SEED_SUPER_ADMIN_PASSWORD` instead if you
+would rather keep it out of shell history.
+
+Close this PowerShell window when you are done, so a later `uvicorn` run cannot
+accidentally point at the cloud database.
+
+---
+
+## 4. Deploy the API
+
+```powershell
+cd C:\Users\emman\Documents\Qoder\2026-11-11\11a6467a\backend
+npx vercel@latest login
+npx vercel@latest --prod
+```
+
+Prompts and answers:
+
+| Prompt | Answer |
+| --- | --- |
+| Set up and deploy? | `Y` |
+| Which scope? | your personal account |
+| Link to existing project? | `N` |
+| Project name | `ocms-api` |
+| In which directory is your code located? | `./` (the backend folder) |
+| Want to modify these settings? | `N` |
+
+The project name decides the URL: `ocms-api` → `https://ocms-api.vercel.app`.
+
+Then add the runtime environment variables. Dashboard route:
+**Project → Settings → Environment Variables → Add** (tick Production, Preview,
+Development):
+
+| Variable | Value |
+| --- | --- |
+| `DATABASE_URL` | the Neon/Supabase URI from step 1 |
+| `JWT_SECRET_KEY` | 48+ random characters — generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
+| `ENVIRONMENT` | `production` |
+| `CORS_ORIGINS` | `https://ocms-web.vercel.app` (your frontend URL from step 5) |
+| `PUBLIC_BASE_URL` | `https://ocms-web.vercel.app` (used in public feedback links) |
+| `SESSION_COOKIE_SAMESITE` | `none` — required only when the two projects are separate sites |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `30` (raise to `480` if testers keep getting signed out) |
+
+CLI equivalent for one variable:
+
+```powershell
+npx vercel@latest env add DATABASE_URL production
+```
+
+Environment variables are baked into a deployment, so redeploy after any change:
+
+```powershell
+npx vercel@latest --prod
+```
+
+Do **not** put `SEED_SUPER_ADMIN_*` here. Seeding happens in step 3 from your PC;
+the deployed function never needs those values.
+
+### Why `api/index.py` is not part of this deployment
+
+The brief asked for the classic `api/index.py` + `rewrites` layout. That pattern is
+only used when Vercel does **not** detect a Python framework: the docs state that a
+framework preset takes precedence, and files under `/api` then stop becoming
+separate functions. Because `backend/pyproject.toml` declares FastAPI and
+`app/main.py` exposes `app`, Vercel's FastAPI preset takes over and routes **every**
+path (`/`, `/health`, `/docs`, `/api/v1/...`) to the ASGI app with the original path
+intact.
+
+The entrypoint is pinned explicitly instead, which is what the preset reads:
+
+```toml
+[tool.vercel.entrypoint]        # in backend/pyproject.toml
+entrypoint = "app.main:app"
+```
+
+No rewrites are needed, and adding `api/index.py` alongside `app/main.py` would
+create a second, ignored entrypoint that only confuses the next maintainer.
+
+---
+
+## 5. Deploy the web app
+
+```powershell
+cd C:\Users\emman\Documents\Qoder\2026-11-11\11a6467a\frontend
+npx vercel@latest --prod
+```
+
+| Prompt | Answer |
+| --- | --- |
+| Project name | `ocms-web` |
+| In which directory is your code located? | `./` |
+| Want to modify these settings? | `N` |
+
+`frontend/vercel.json` already sets the framework (`vite`), the build
+(`npm run build`), the output directory (`dist`), the SPA fallback rewrite, and
+long-lived caching for hashed assets.
+
+Add one build-time variable **before** the first successful deploy:
+
+| Variable | Value |
+| --- | --- |
+| `VITE_API_BASE_URL` | `https://ocms-api.vercel.app/api/v1` |
+
+Vite inlines this value at build time, so change it → redeploy. Without it the
+bundle calls `/api/v1` on its own origin and every request 404s.
+
+---
+
+## 6. Connect the two
+
+The order matters, because CORS needs the frontend URL and the frontend needs the
+API URL:
+
+1. Deploy the API (step 4) → note `https://ocms-api.vercel.app`.
+2. Deploy the web app with `VITE_API_BASE_URL` (step 5) → note `https://ocms-web.vercel.app`.
+3. Set `CORS_ORIGINS` and `PUBLIC_BASE_URL` on the API project to the web URL.
+4. Redeploy the API (`npx vercel@latest --prod`).
+
+Rules for `CORS_ORIGINS`:
+
+- scheme + host only, no trailing slash: `https://ocms-web.vercel.app`
+- comma-separate several origins, e.g. `https://ocms-web.vercel.app,https://ocms-web-git-main-you.vercel.app`
+- never `*`: the API sends credentials, and browsers reject wildcard credentials
+
+---
+
+## 7. Verify the deployment
+
+```powershell
+Invoke-RestMethod https://ocms-api.vercel.app/health
+Invoke-RestMethod https://ocms-api.vercel.app/ | Format-List
+```
+
+Expected health payload:
+
+```json
+{ "status": "ok", "database": "connected", "environment": "production", "version": "0.1.0" }
+```
+
+`"database": "connected"` is the one field that matters — it proves the cloud
+database, TLS, and credentials all line up. `503 Database is unavailable` means the
+function cannot reach Postgres; re-check `DATABASE_URL` and step 2.
+
+Then, in a browser:
+
+1. Open `https://ocms-web.vercel.app` → the login screen renders.
+2. Sign in with the Super Admin from step 3.
+3. Dashboard loads with the 30-day course window; Officers, Courses, Nominations,
+   Attendance, Reports, and System Activity all open without console errors.
+4. Open a feedback link from an assignment; it uses `PUBLIC_BASE_URL`.
+
+API docs are public at `https://ocms-api.vercel.app/docs`. That is convenient for
+testing and worth switching off (`docs_url=None`) before the system holds anything
+sensitive.
+
+---
+
+## Cookies: the one deployment gotcha
+
+Login sets an HttpOnly session cookie. Two things can silently discard it:
+
+**1. `*.vercel.app` projects are different sites.** `ocms-web.vercel.app` and
+`ocms-api.vercel.app` do not share a registrable domain, so a `SameSite=Lax`
+cookie is never sent on the cross-site `fetch`. That is why step 4 sets
+`SESSION_COOKIE_SAMESITE=none`, which browsers honour only together with `Secure`
+— true automatically once `ENVIRONMENT=production` (Vercel is HTTPS-only).
+
+Symptom if either half is missing: login returns `200`, then `/auth/me` immediately
+returns `401` and the app bounces back to the login screen.
+
+**2. Safari and iOS block third-party cookies by default.** `SameSite=None` is not
+enough there. Two ways out, both worth doing for a real trial:
+
+- **Same registrable domain** (cleanest): point a custom domain pair at the
+  projects, e.g. `ocms.example.org` (web) and `api.ocms.example.org` (API). The
+  cookie becomes same-site again and `SESSION_COOKIE_SAMESITE` can go back to
+  `lax`.
+- **Same-origin proxy**: let the web project forward `/api` to the API project, so
+  the browser only ever talks to one origin. In `frontend/vercel.json`, before the
+  SPA rewrite, add:
+
+```json
+{
+  "source": "/api/(.*)",
+  "destination": "https://ocms-api.vercel.app/api/$1"
+}
+```
+
+  Then remove `VITE_API_BASE_URL` (or set it to `/api/v1`), and keep
+  `SESSION_COOKIE_SAMESITE=lax`. The cookie is issued on the web origin.
+
+---
+
+## Environment variable reference
+
+Set on the **API** project (`backend/`):
+
+| Variable | Needed | Notes |
+| --- | --- | --- |
+| `DATABASE_URL` | yes | `postgresql://…` is accepted; converted to the async driver |
+| `JWT_SECRET_KEY` | yes | ≥32 chars; different per environment; rotating it signs everyone out |
+| `ENVIRONMENT` | yes | `production` → Secure cookies, no debug |
+| `CORS_ORIGINS` | yes | comma-separated browser origins allowed to call the API |
+| `PUBLIC_BASE_URL` | yes | origin used to build public feedback links |
+| `SESSION_COOKIE_SAMESITE` | cross-site only | `none` for two separate `*.vercel.app` projects |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | optional | default `30`, max `480` |
+| `DEBUG` | optional | keep `false` |
+| `API_V1_PREFIX` | optional | keep `/api/v1`; the frontend expects it |
+| `SEED_SUPER_ADMIN_*` | no | used by the seed script on your PC only |
+
+Set on the **web** project (`frontend/`):
+
+| Variable | Needed | Notes |
+| --- | --- | --- |
+| `VITE_API_BASE_URL` | yes | `https://<api>.vercel.app/api/v1`, inlined at build time |
+
+---
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| Build fails: `No entrypoint found` | `pyproject.toml` or `app/main.py` not in the uploaded folder | Deploy from inside `backend/`; confirm `[tool.vercel] entrypoint` |
+| `503 Database is unavailable` | wrong password, DB paused, or migration missing | Re-run step 2, check `/health` JSON |
+| `asyncpg` error mentioning `sslmode` | an older value bypassed the URL normaliser | use `?ssl=require` explicitly |
+| `DuplicatePreparedStatementError` / `prepared statement "__asyncpg_stmt_*" already exists` | pooled endpoint (PgBouncer/Supavisor) in transaction mode | use the provider's **direct** host instead of the `-pooler` host |
+| `too many connections` | bursts of cold functions each opening one | use the pooled endpoint, or raise the plan's connection limit |
+| `Invalid value for Access-Control-Allow-Origin` / CORS errors in console | `CORS_ORIGINS` missing the exact origin, or trailing slash | paste the origin from the browser address bar, no slash |
+| Login succeeds, then every page 401s | cookie rejected (SameSite/Secure) or third-party blocking | see the cookie section above |
+| Frontend calls `http://localhost:8000` | `VITE_API_BASE_URL` not set at build time | set it, redeploy the web project |
+| `Function exceeded maxDuration` | long export over a large table | already set to 60 s; reduce the date range |
+| Deploy is old after changing a variable | env vars are baked per deployment | `npx vercel@latest --prod` again |
+
+---
+
+## Free-tier limits worth knowing
+
+- Vercel Hobby: 100 GB-hours of function execution per month, 60 s max duration
+  (set in `backend/vercel.json`), 500 MB function bundle.
+- Neon free: 0.5 GB storage, scale-to-zero. Supabase free: 500 MB, pauses after
+  7 idle days.
+- Every cold start re-imports the app (~1–3 s). The dashboard's first request after
+  a quiet period will feel slow; that is normal, not a defect.
+
+---
+
+## PT-8 acceptance matrix
+
+| ID | Requirement | Verified by |
+| --- | --- | --- |
+| PT-8.01 | Frontend and API build configs point at real entrypoints | `tests/test_deployment.py::test_vercel_entrypoint_resolves_to_the_fastapi_app`, `::test_backend_vercel_json_configures_the_entrypoint_function`, `::test_frontend_vercel_json_builds_and_serves_the_spa` |
+| PT-8.02 | The manifest Vercel installs mirrors the declared runtime dependencies | `::test_requirements_txt_mirrors_pyproject_runtime_dependencies` |
+| PT-8.03 | The seed script cannot publish the shipped password or a short one | `::test_seed_script_refuses_the_shipped_password`, `::test_seed_script_validates_password_length_and_email` |
+| PT-8.04 | Session cookie honours `SESSION_COOKIE_SAMESITE` and stays HttpOnly | `::test_session_cookie_follows_the_configured_samesite_policy`, `::test_session_cookie_defaults_to_lax_for_local_development` |
+| PT-8.05 | Cloud Postgres URLs and serverless pooling are handled | `::test_managed_postgres_urls_are_normalised_for_asyncpg`, `::test_serverless_engine_uses_a_null_pool` |
+| PT-8.06 | The deployed pair actually serves the app | Manual, step 7 (health → login → dashboard → reports) |

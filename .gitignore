@@ -1,0 +1,49 @@
+# Environment and secrets
+.env
+*.env
+!.env.example
+!.env.test
+backend/.env
+frontend/.env
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+*.egg-info/
+build/
+dist/
+
+# Node
+node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+coverage/
+
+# Tooling / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local databases and uploads
+*.sqlite3
+*.db
+backend/ocms_dev.sqlite3
+storage/
+
+# Production deployment artefacts (secrets, TLS keys, image tarballs)
+deploy/certs/
+deploy/images/
+deploy/backups/
+
+# Handover builds: regenerate with package_release.sh, do not commit the ZIP
+handover/*.zip

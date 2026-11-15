@@ -1,0 +1,14 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "OCMS PostgreSQL (local)",
+      "Group": "OCMS",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "ocms",
+      "Username": "ocms",
+      "SSLMode": "prefer",
+      "Comment": "Local development database"
+    }
+  }
+}
