@@ -31,8 +31,10 @@ Every command below is PowerShell and assumes you start in the repository folder
 | Python 3.12 venv at `backend\.venv` | Runs migrations and the seed script |
 | A free Neon or Supabase project | Postgres with an external connection string |
 
-You do **not** need the repository in GitHub. The CLI uploads the folders you point
-it at, which is the simplest path while this checkout lives under `C:\Users\emman`.
+The code lives at <https://github.com/AnalytiqDigital/ocms> (private). Section 4
+covers both routes: importing the GitHub repo from the Vercel dashboard, or
+uploading the folder with the CLI. The dashboard route is the one that keeps
+redeploying itself whenever `main` is pushed.
 
 ---
 
@@ -81,8 +83,8 @@ What each line does:
 
 - `$env:DATABASE_URL = "..."` — sets the target database for this window. It
   overrides `backend\.env`, so local development is untouched.
-- `-m alembic upgrade head` — applies migrations `0001`→`0008` in order.
-- `-m alembic current` — prints the revision now installed; expect `0008_audit_logs (head)`.
+- `-m alembic upgrade head` — applies every migration, `0001`→`0013`, in order.
+- `-m alembic current` — prints the revision now installed; expect `0013_ocr_gap_analysis (head)`.
 
 If this fails, nothing else will work: check that the host is reachable and the
 password has no unescaped `@` or `?` (URL-encode those as `%40` / `%3F`).
@@ -126,6 +128,24 @@ accidentally point at the cloud database.
 ---
 
 ## 4. Deploy the API
+
+**Route A — import the GitHub repository (recommended).** Push-triggered redeploys,
+no CLI login, no uploads from this PC.
+
+1. Open <https://vercel.com/new> → **Import Git Repository** →
+   `AnalytiqDigital/ocms`. It is private, so Vercel asks to install its GitHub app
+   on that one repository; approve it.
+2. Project name: `ocms-api`.
+3. **Root Directory → Edit → `backend`.** This is the setting people miss: without
+   it Vercel sees a monorepo root, finds no Python entrypoint, and the build fails.
+4. Framework Preset: Vercel detects FastAPI from `pyproject.toml`. Leave the build
+   and install commands empty — `requirements.txt` and
+   `[tool.vercel].entrypoint` are read automatically.
+5. **Deploy**, then add the environment variables from the table below, then
+   redeploy so they take effect.
+6. Later pushes to `main` that touch `backend/` redeploy this project on their own.
+
+**Route B — upload the folder with the CLI** (no GitHub needed):
 
 ```powershell
 cd C:\Users\emman\Documents\Qoder\2026-11-11\11a6467a\backend
@@ -198,6 +218,13 @@ create a second, ignored entrypoint that only confuses the next maintainer.
 ---
 
 ## 5. Deploy the web app
+
+**Route A — dashboard.** Same repository, a second project: <https://vercel.com/new>
+→ `AnalytiqDigital/ocms` → project name `ocms-web` → **Root Directory `frontend`** →
+Framework Preset `Vite` (detected) → add `VITE_API_BASE_URL` **before** the first
+deploy → **Deploy**. Pushes that touch `frontend/` redeploy it automatically.
+
+**Route B — CLI:**
 
 ```powershell
 cd C:\Users\emman\Documents\Qoder\2026-11-11\11a6467a\frontend
