@@ -23,6 +23,7 @@ from scripts.seed_deployment import (
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 FRONTEND_ROOT = BACKEND_ROOT.parent / "frontend"
+REPOSITORY_ROOT = BACKEND_ROOT.parent
 
 NEON_STYLE_URL = (
     "postgresql://ocms:pw@ep-cool-db.eu-central-1.aws.neon.tech/ocms?sslmode=require"
@@ -90,6 +91,20 @@ def test_frontend_vercel_json_builds_and_serves_the_spa() -> None:
     assert config["buildCommand"].split()[-1] in package["scripts"]
     assert {"source": "/(.*)", "destination": "/index.html"} in config["rewrites"]
     assert (FRONTEND_ROOT / "index.html").is_file()
+
+
+def test_root_vercel_json_configures_multi_service_import() -> None:
+    """The repository root manifest must expose the Vite and FastAPI services."""
+    config = json.loads((REPOSITORY_ROOT / "vercel.json").read_text(encoding="utf-8"))
+    services = config["experimentalServices"]
+
+    assert config["framework"] == "services"
+    assert services["web"]["root"] == "frontend"
+    assert services["web"]["framework"] == "vite"
+    assert services["api"]["root"] == "backend"
+    assert services["api"]["framework"] == "fastapi"
+    assert services["api"]["mount"] == "/api"
+    assert services["api"]["maxDuration"] == 60
 
 
 def test_seed_script_refuses_the_shipped_password() -> None:

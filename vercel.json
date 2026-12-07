@@ -1,0 +1,33 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "services",
+  "experimentalServices": {
+    "web": {
+      "type": "web",
+      "root": "frontend",
+      "workspace": "frontend",
+      "framework": "vite",
+      "installCommand": "npm ci",
+      "buildCommand": "npm run build",
+      "mount": "/"
+    },
+    "api": {
+      "type": "web",
+      "root": "backend",
+      "workspace": "backend",
+      "framework": "fastapi",
+      "mount": "/api",
+      "maxDuration": 60,
+      "excludeFiles": [
+        "tests/**",
+        "alembic/**",
+        "scripts/**",
+        "infra/**",
+        "**/__pycache__/**",
+        "**/*.pyc",
+        ".venv/**",
+        "*.sqlite3"
+      ]
+    }
+  }
+}

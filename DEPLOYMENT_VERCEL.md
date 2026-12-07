@@ -129,8 +129,27 @@ accidentally point at the cloud database.
 
 ## 4. Deploy the API
 
-**Route A — import the GitHub repository (recommended).** Push-triggered redeploys,
-no CLI login, no uploads from this PC.
+### Single multi-service Vercel project
+
+The repository root `vercel.json` configures the `web` and `api` services for
+Vercel's multi-service project import. Import the repository from its root and
+select the multi-service project option. The frontend is mounted at `/`; the
+FastAPI service is mounted at `/api`, matching the frontend's default
+`/api/v1` API URL. Set the API environment variables listed below on the Vercel
+project before deploying. Database migrations and initial seeding still run
+from your PC as described above.
+
+The Celery worker is not included: it is a persistent process and requires
+Redis, so run it on a worker/container host. If multi-service projects are not
+available for your Vercel account, use the separate-project setup below.
+
+### Separate Vercel projects
+
+Use this setup if you prefer separate API and frontend projects or multi-service
+projects are unavailable on your account.
+
+**Route A — import the GitHub repository (recommended).** Push-triggered
+redeploys, no CLI login, no uploads from this PC.
 
 1. Open <https://vercel.com/new> → **Import Git Repository** →
    `AnalytiqDigital/ocms`. It is private, so Vercel asks to install its GitHub app
