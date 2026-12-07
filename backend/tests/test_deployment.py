@@ -98,7 +98,7 @@ def test_root_vercel_json_configures_multi_service_import() -> None:
     config = json.loads((REPOSITORY_ROOT / "vercel.json").read_text(encoding="utf-8"))
     services = config["services"]
 
-    assert config["framework"] == "services"
+    assert "framework" not in config
     assert "type" not in services["web"]
     assert "type" not in services["api"]
     assert "workspace" not in services["web"]
