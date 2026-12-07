@@ -3,7 +3,6 @@
   "framework": "services",
   "services": {
     "web": {
-      "type": "web",
       "root": "frontend",
       "workspace": "frontend",
       "framework": "vite",
@@ -12,7 +11,6 @@
       "mount": "/"
     },
     "api": {
-      "type": "web",
       "root": "backend",
       "workspace": "backend",
       "framework": "fastapi",

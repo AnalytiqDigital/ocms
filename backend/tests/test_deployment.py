@@ -99,6 +99,8 @@ def test_root_vercel_json_configures_multi_service_import() -> None:
     services = config["services"]
 
     assert config["framework"] == "services"
+    assert "type" not in services["web"]
+    assert "type" not in services["api"]
     assert services["web"]["root"] == "frontend"
     assert services["web"]["framework"] == "vite"
     assert services["api"]["root"] == "backend"
