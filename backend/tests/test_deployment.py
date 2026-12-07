@@ -96,7 +96,7 @@ def test_frontend_vercel_json_builds_and_serves_the_spa() -> None:
 def test_root_vercel_json_configures_multi_service_import() -> None:
     """The repository root manifest must expose the Vite and FastAPI services."""
     config = json.loads((REPOSITORY_ROOT / "vercel.json").read_text(encoding="utf-8"))
-    services = config["experimentalServices"]
+    services = config["services"]
 
     assert config["framework"] == "services"
     assert services["web"]["root"] == "frontend"
