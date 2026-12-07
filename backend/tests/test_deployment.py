@@ -101,12 +101,21 @@ def test_root_vercel_json_configures_multi_service_import() -> None:
     assert config["framework"] == "services"
     assert "type" not in services["web"]
     assert "type" not in services["api"]
+    assert "workspace" not in services["web"]
+    assert "workspace" not in services["api"]
+    assert "mount" not in services["web"]
+    assert "mount" not in services["api"]
+    assert "maxDuration" not in services["api"]
+    assert "excludeFiles" not in services["api"]
     assert services["web"]["root"] == "frontend"
     assert services["web"]["framework"] == "vite"
     assert services["api"]["root"] == "backend"
     assert services["api"]["framework"] == "fastapi"
-    assert services["api"]["mount"] == "/api"
-    assert services["api"]["maxDuration"] == 60
+    assert services["api"]["functions"]["app/main.py"]["maxDuration"] == 60
+    assert config["rewrites"] == [
+        {"source": "/api/(.*)", "destination": {"service": "api"}},
+        {"source": "/(.*)", "destination": {"service": "web"}},
+    ]
 
 
 def test_seed_script_refuses_the_shipped_password() -> None:

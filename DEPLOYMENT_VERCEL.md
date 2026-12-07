@@ -133,11 +133,11 @@ accidentally point at the cloud database.
 
 The repository root `vercel.json` configures the `web` and `api` services for
 Vercel's multi-service project import. Import the repository from its root and
-select the multi-service project option. The frontend is mounted at `/`; the
-FastAPI service is mounted at `/api`, matching the frontend's default
-`/api/v1` API URL. Set the API environment variables listed below on the Vercel
-project before deploying. Database migrations and initial seeding still run
-from your PC as described above.
+select the multi-service project option. The root rewrites route `/api/*` to
+FastAPI and other paths to the Vite frontend; this preserves the frontend's
+default `/api/v1` API URL. Set the API environment variables listed below on
+the Vercel project before deploying. Database migrations and initial seeding
+still run from your PC as described above.
 
 The Celery worker is not included: it is a persistent process and requires
 Redis, so run it on a worker/container host. If multi-service projects are not
