@@ -2,6 +2,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 
 import { RequireAuth } from '@/components/auth/RequireAuth'
 import { RequirePermission } from '@/components/auth/RequirePermission'
+import { FeedbackSounds } from '@/components/feedback/FeedbackSounds'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { NAV_ITEMS } from '@/config/navigation'
 import { AuthProvider } from '@/context/AuthContext'
@@ -43,6 +44,7 @@ export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
+        <FeedbackSounds />
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/feedback/submit/:token" element={<PublicFeedbackPage />} />

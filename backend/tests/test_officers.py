@@ -16,6 +16,7 @@ from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.models.eligibility import OfficerCourseRecord
 from app.models.personnel import Officer, PostingHistory, PromotionHistory
 from tests.conftest import TEST_ADMIN_EMAIL, TEST_ADMIN_PASSWORD
 
@@ -115,6 +116,91 @@ async def test_pt2_01_create_officer_with_initial_history(client: AsyncClient) -
     assert officer["posting_history"][0]["end_date"] is None
     assert len(officer["qualifications"]) == 1
     assert officer["qualifications"][0]["year_obtained"] == 2009
+
+
+async def test_onboarding_records_prior_courses_eligible_for_corps(
+    client: AsyncClient,
+    seeded_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await _login(client)
+    reference = await _reference(client)
+    corps_id = _lookup(reference["corps"])["INF"]["id"]
+    response = await client.get(
+        "/api/v1/courses", params={"page": 1, "page_size": 100}
+    )
+    assert response.status_code == 200, response.text
+    course = next(
+        item
+        for item in response.json()["items"]
+        if any(
+            eligible_corps["id"] == corps_id
+            for eligible_corps in item["eligibility"]["eligible_corps"]
+        )
+    )
+
+    payload = _payload(
+        reference,
+        service_number="N/81001",
+        email="prior.course@army.example.ng",
+    )
+    payload["prior_completed_courses"] = [
+        {
+            "course_id": course["id"],
+            "completion_date": "2020-06-30",
+            "grade": "Pass",
+        }
+    ]
+    created = await client.post("/api/v1/officers", json=payload)
+    assert created.status_code == 201, created.text
+
+    async with seeded_factory() as session:
+        record = await session.scalar(
+            select(OfficerCourseRecord).where(
+                OfficerCourseRecord.officer_id == created.json()["id"],
+                OfficerCourseRecord.course_id == course["id"],
+            )
+        )
+
+    assert record is not None
+    assert record.status == "completed"
+    assert record.completion_date == date(2020, 6, 30)
+    assert record.grade == "Pass"
+
+
+async def test_onboarding_rejects_prior_courses_for_another_corps(
+    client: AsyncClient,
+) -> None:
+    await _login(client)
+    reference = await _reference(client)
+    corps_id = _lookup(reference["corps"])["INF"]["id"]
+    response = await client.get(
+        "/api/v1/courses", params={"page": 1, "page_size": 100}
+    )
+    assert response.status_code == 200, response.text
+    course = next(
+        item
+        for item in response.json()["items"]
+        if not any(
+            eligible_corps["id"] == corps_id
+            for eligible_corps in item["eligibility"]["eligible_corps"]
+        )
+    )
+
+    payload = _payload(
+        reference,
+        service_number="N/81002",
+        email="wrong.corps.course@army.example.ng",
+    )
+    payload["prior_completed_courses"] = [
+        {
+            "course_id": course["id"],
+            "completion_date": "2020-06-30",
+        }
+    ]
+    created = await client.post("/api/v1/officers", json=payload)
+
+    assert created.status_code == 422
+    assert "eligible for the selected corps" in created.json()["detail"].lower()
 
 
 async def test_pt2_02_duplicate_service_number_is_rejected(

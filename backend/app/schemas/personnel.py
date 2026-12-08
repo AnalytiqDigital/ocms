@@ -222,6 +222,28 @@ class OfficerListResponse(BaseModel):
     pages: int
 
 
+class PriorCourseCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    course_id: uuid.UUID
+    completion_date: date
+    grade: str | None = Field(default=None, max_length=20)
+
+    @field_validator("completion_date")
+    @classmethod
+    def valid_completion_date(cls, value: date) -> date:
+        if value < MIN_DATE:
+            raise ValueError("Course completion date is before the supported service range.")
+        if value > local_today():
+            raise ValueError("Course completion date cannot be in the future.")
+        return value
+
+    @field_validator("grade", mode="before")
+    @classmethod
+    def clean_grade(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+
 class OfficerCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -247,6 +269,9 @@ class OfficerCreate(BaseModel):
     date_of_last_promotion: date | None = None
 
     qualifications: list[QualificationCreate] = Field(default_factory=list, max_length=20)
+    prior_completed_courses: list[PriorCourseCreate] = Field(
+        default_factory=list, max_length=50
+    )
 
     @field_validator("service_number")
     @classmethod
@@ -311,6 +336,9 @@ class OfficerCreate(BaseModel):
             and self.date_of_last_promotion < self.date_commissioned
         ):
             raise ValueError("Date of last promotion cannot precede the commissioning date.")
+        course_ids = [entry.course_id for entry in self.prior_completed_courses]
+        if len(course_ids) != len(set(course_ids)):
+            raise ValueError("A prior course can only be selected once.")
         return self
 
 

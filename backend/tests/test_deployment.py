@@ -109,10 +109,17 @@ def test_root_vercel_json_configures_multi_service_import() -> None:
     assert "excludeFiles" not in services["api"]
     assert services["web"]["root"] == "frontend"
     assert services["web"]["framework"] == "vite"
+    assert services["web"]["rewrites"] == [
+        {"source": "/(.*)", "destination": "/index.html"}
+    ]
     assert services["api"]["root"] == "backend"
     assert services["api"]["framework"] == "fastapi"
     assert services["api"]["functions"]["app/main.py"]["maxDuration"] == 60
     assert config["rewrites"] == [
+        {
+            "source": "/api/health",
+            "destination": {"service": "api", "path": "/health"},
+        },
         {"source": "/api/(.*)", "destination": {"service": "api"}},
         {"source": "/(.*)", "destination": {"service": "web"}},
     ]

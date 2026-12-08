@@ -144,6 +144,12 @@ export interface QualificationInput {
   grade?: string | null
 }
 
+export interface PriorCompletedCourseInput {
+  course_id: string
+  completion_date: string
+  grade?: string | null
+}
+
 export interface OfficerCreateInput {
   service_number: string
   intake_number: string
@@ -165,6 +171,7 @@ export interface OfficerCreateInput {
   date_commissioned?: string | null
   date_of_last_promotion?: string | null
   qualifications?: QualificationInput[]
+  prior_completed_courses?: PriorCompletedCourseInput[]
 }
 
 export interface OfficerUpdateInput {

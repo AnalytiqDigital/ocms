@@ -99,7 +99,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
         <div className="flex items-center justify-between gap-3 text-[9px] font-semibold uppercase tracking-[0.18em] text-cream-200/40">
           <span>For official use only</span>
           <span className="rounded border border-white/10 px-1.5 py-0.5 text-cream-200/50">
-            v0.1
+            Alpha
           </span>
         </div>
       </div>

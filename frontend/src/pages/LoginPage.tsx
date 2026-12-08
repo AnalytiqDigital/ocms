@@ -153,10 +153,10 @@ export function LoginPage() {
             <BrandMark className="h-12 w-12" />
             <div>
               <p className="font-display text-xl font-semibold uppercase tracking-[0.16em] text-cream-50">
-                Nigerian Army
+                Nigerian Army Headquarters
               </p>
               <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-gold-400">
-                Officers Courses Management
+                Department of Army Training · DAT
               </p>
             </div>
           </div>
@@ -164,12 +164,12 @@ export function LoginPage() {
           <div className="mt-auto max-w-xl py-16">
             <div className="h-px w-16 bg-gold-500" />
             <h1 className="mt-6 font-display text-5xl font-semibold leading-[1.05] text-cream-50 xl:text-6xl">
-              Training the officer corps, with precision.
+              Officers Courses Nomination System
             </h1>
             <p className="mt-5 max-w-md text-sm leading-7 text-cream-200/75">
-              A central command workspace for course nomination, assignment,
-              attendance, and reporting across Nigerian Army training
-              institutions.
+              A centralized command workspace for nominating officers to
+              courses, tracking attendance, and coordinating training across
+              the Nigerian Army.
             </p>
 
             <dl className="mt-10 grid gap-4 sm:grid-cols-2">
@@ -203,7 +203,7 @@ export function LoginPage() {
 
           <div className="flex items-center justify-between border-t border-cream-200/10 pt-5 text-[10px] uppercase tracking-[0.22em] text-cream-200/50">
             <span>For official use only</span>
-            <span>OCMS · Phase 1</span>
+            <span>OCMS · Alpha</span>
           </div>
         </div>
       </aside>
@@ -214,10 +214,10 @@ export function LoginPage() {
             <BrandMark className="h-11 w-11" />
             <div>
               <p className="font-display text-lg font-semibold uppercase tracking-[0.14em] text-forest-900">
-                Nigerian Army
+                Nigerian Army Headquarters
               </p>
               <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-gold-600">
-                Officers Courses Management
+                Department of Army Training · DAT
               </p>
             </div>
           </div>
@@ -466,7 +466,7 @@ export function LoginPage() {
           </section>
 
           <p className="mt-6 text-center text-[10px] uppercase tracking-[0.2em] text-ink-500">
-            Nigerian Army · OCMS
+            Department of Army Training · OCMS · Alpha
           </p>
         </div>
       </main>

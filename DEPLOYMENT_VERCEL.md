@@ -125,6 +125,19 @@ would rather keep it out of shell history.
 Close this PowerShell window when you are done, so a later `uvicorn` run cannot
 accidentally point at the cloud database.
 
+### Moving existing local records
+
+The deployment seed is bootstrap data only: it creates reference data, the
+course catalogue, roles, and the first administrator. It does not copy local
+officers, nominations, assignments, attendance, or course history. Those records
+are not included as export files in this repository, and GitHub is not a data
+store. Do not commit database dumps or credentials.
+
+An exact migration needs an export from the database currently used by localhost
+and a confirmed cloud database target. If the cloud database already contains
+seeded rows, do not restore a full dump over it; first plan a mapping-aware
+import and verify related IDs and row counts.
+
 ---
 
 ## 4. Deploy the API
@@ -135,9 +148,12 @@ The repository root `vercel.json` configures the `web` and `api` services for
 Vercel's multi-service project import. Import the repository from its root and
 select the multi-service project option. The root rewrites route `/api/*` to
 FastAPI and other paths to the Vite frontend; this preserves the frontend's
-default `/api/v1` API URL. Set the API environment variables listed below on
-the Vercel project before deploying. Database migrations and initial seeding
-still run from your PC as described above.
+default `/api/v1` API URL. The web service rewrites client-side routes such as
+`/login` to `index.html`, so refreshing a deep link loads the SPA. `/api/health`
+maps to FastAPI's `/health` endpoint and checks cloud database connectivity.
+Set the API environment variables listed below on the Vercel project before
+deploying. Database migrations and initial seeding still run from your PC as
+described above.
 
 The Celery worker is not included: it is a persistent process and requires
 Redis, so run it on a worker/container host. If multi-service projects are not

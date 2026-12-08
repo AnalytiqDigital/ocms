@@ -15,13 +15,16 @@ import {
 } from 'lucide-react'
 
 import { Modal } from '@/components/Modal'
-import { ApiError } from '@/lib/api'
+import { ApiError, fetchAllPages } from '@/lib/api'
+import { courseApi } from '@/lib/courses'
 import { personnelApi } from '@/lib/personnel'
+import type { CourseSummary } from '@/types/courses'
 import type {
   OfficerCreateInput,
   OfficerDetail,
   OfficerUpdateInput,
   PersonnelReference,
+  PriorCompletedCourseInput,
   QualificationInput,
 } from '@/types/personnel'
 
@@ -63,6 +66,10 @@ interface QualificationDraft {
   field_of_study: string
   institution: string
   year_obtained: string
+  grade: string
+}
+
+interface PriorCourseDraft extends PriorCompletedCourseInput {
   grade: string
 }
 
@@ -202,6 +209,7 @@ function buildUpdatePayload(
 function buildCreatePayload(
   form: FormState,
   qualifications: QualificationDraft[],
+  priorCourses: PriorCourseDraft[],
 ): OfficerCreateInput {
   const qualificationPayload: QualificationInput[] = qualifications
     .filter((entry) =>
@@ -244,6 +252,11 @@ function buildCreatePayload(
     date_commissioned: form.date_commissioned || null,
     date_of_last_promotion: form.date_of_last_promotion || null,
     qualifications: qualificationPayload,
+    prior_completed_courses: priorCourses.map((entry) => ({
+      course_id: entry.course_id,
+      completion_date: entry.completion_date,
+      grade: entry.grade.trim() || null,
+    })),
   }
 }
 
@@ -318,6 +331,11 @@ export function OfficerFormDialog({
   const [qualifications, setQualifications] = useState<QualificationDraft[]>(
     [],
   )
+  const [courses, setCourses] = useState<CourseSummary[]>([])
+  const [coursesLoading, setCoursesLoading] = useState(false)
+  const [coursesError, setCoursesError] = useState<string | null>(null)
+  const [courseLoadAttempt, setCourseLoadAttempt] = useState(0)
+  const [priorCourses, setPriorCourses] = useState<PriorCourseDraft[]>([])
   const [reference, setReference] = useState<PersonnelReference | null>(
     providedReference ?? null,
   )
@@ -348,6 +366,35 @@ export function OfficerFormDialog({
     return () => controller.abort()
   }, [reference, referenceAttempt])
 
+  useEffect(() => {
+    if (mode !== 'create') {
+      return
+    }
+    const controller = new AbortController()
+    setCoursesLoading(true)
+    setCoursesError(null)
+    fetchAllPages(
+      (page) =>
+        courseApi.list({ page, page_size: 100 }, controller.signal),
+      controller.signal,
+    )
+      .then(({ items }) => setCourses(items))
+      .catch((requestError: unknown) => {
+        if (isAbortError(requestError)) return
+        setCoursesError(
+          requestError instanceof Error
+            ? requestError.message
+            : 'The course catalogue could not be loaded.',
+        )
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setCoursesLoading(false)
+        }
+      })
+    return () => controller.abort()
+  }, [mode, courseLoadAttempt])
+
   const activeOfficer = mode === 'edit' ? officer : undefined
   const updatePayload = activeOfficer
     ? buildUpdatePayload(form, activeOfficer)
@@ -370,6 +417,50 @@ export function OfficerFormDialog({
 
   function update(patch: Partial<FormState>) {
     setForm((current) => ({ ...current, ...patch }))
+  }
+
+  function eligibleCoursesForCorps(corpsId: string): CourseSummary[] {
+    return courses.filter((course) =>
+      course.eligibility?.eligible_corps.some(
+        (eligibleCorps) => eligibleCorps.id === corpsId,
+      ),
+    )
+  }
+
+  function updateCorps(corpsId: string) {
+    update({ corps_id: corpsId })
+    const eligibleCourseIds = new Set(
+      eligibleCoursesForCorps(corpsId).map((course) => course.id),
+    )
+    setPriorCourses((current) =>
+      current.filter((entry) => eligibleCourseIds.has(entry.course_id)),
+    )
+  }
+
+  function togglePriorCourse(courseId: string, checked: boolean) {
+    setPriorCourses((current) => {
+      if (!checked) {
+        return current.filter((entry) => entry.course_id !== courseId)
+      }
+      if (current.some((entry) => entry.course_id === courseId)) {
+        return current
+      }
+      return [
+        ...current,
+        { course_id: courseId, completion_date: '', grade: '' },
+      ]
+    })
+  }
+
+  function updatePriorCourse(
+    courseId: string,
+    patch: Partial<PriorCourseDraft>,
+  ) {
+    setPriorCourses((current) =>
+      current.map((entry) =>
+        entry.course_id === courseId ? { ...entry, ...patch } : entry,
+      ),
+    )
   }
 
   function updateQualification(
@@ -412,6 +503,10 @@ export function OfficerFormDialog({
     }
 
     if (mode === 'create') {
+      if (priorCourses.some((entry) => !entry.completion_date)) {
+        setError('Enter a completion date for each previously completed course.')
+        return
+      }
       const incomplete = qualifications.find((entry) => {
         const hasContent = Boolean(
           entry.qualification.trim() ||
@@ -437,7 +532,7 @@ export function OfficerFormDialog({
     try {
       if (mode === 'create') {
         const saved = await personnelApi.create(
-          buildCreatePayload(form, qualifications),
+          buildCreatePayload(form, qualifications, priorCourses),
         )
         onSaved(saved)
         return
@@ -713,7 +808,7 @@ export function OfficerFormDialog({
               <select
                 id="officer-form-corps"
                 value={form.corps_id}
-                onChange={(event) => update({ corps_id: event.target.value })}
+                onChange={(event) => updateCorps(event.target.value)}
                 className="ocms-input bg-white"
                 required
               >
@@ -901,6 +996,120 @@ export function OfficerFormDialog({
               </section>
             ) : null}
           </FormSection>
+
+          {mode === 'create' ? (
+            <FormSection
+              title="Previously completed core courses"
+              description="Select courses eligible for the officer's Corps. Add a completion date for each selected course; grade is optional."
+            >
+              <div className="space-y-3 sm:col-span-2">
+                {!form.corps_id ? (
+                  <p className="rounded-lg border border-dashed border-cream-300 bg-cream-50/50 px-4 py-4 text-center text-xs text-ink-500">
+                    Select the officer's Corps to see eligible courses.
+                  </p>
+                ) : coursesLoading ? (
+                  <p className="py-4 text-center text-xs text-ink-500">
+                    Loading Corps-eligible courses…
+                  </p>
+                ) : coursesError ? (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs leading-5 text-red-800"
+                  >
+                    <p>{coursesError}</p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCourseLoadAttempt((attempt) => attempt + 1)
+                      }
+                      className="mt-2 font-semibold underline underline-offset-2"
+                    >
+                      Retry course catalogue
+                    </button>
+                  </div>
+                ) : eligibleCoursesForCorps(form.corps_id).length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-cream-300 bg-cream-50/50 px-4 py-4 text-center text-xs text-ink-500">
+                    No courses are currently configured for this Corps.
+                  </p>
+                ) : (
+                  eligibleCoursesForCorps(form.corps_id).map((course) => {
+                    const selectedCourse = priorCourses.find(
+                      (entry) => entry.course_id === course.id,
+                    )
+                    const courseId = `prior-course-${course.id}`
+                    return (
+                      <div
+                        key={course.id}
+                        className="rounded-lg border border-cream-200 bg-cream-50/50 p-3"
+                      >
+                        <label
+                          htmlFor={courseId}
+                          className="flex cursor-pointer items-start gap-3"
+                        >
+                          <input
+                            id={courseId}
+                            type="checkbox"
+                            checked={Boolean(selectedCourse)}
+                            onChange={(event) =>
+                              togglePriorCourse(course.id, event.target.checked)
+                            }
+                            className="mt-0.5 h-4 w-4 accent-forest-700"
+                          />
+                          <span>
+                            <span className="block text-xs font-semibold text-forest-900">
+                              {course.code} · {course.title}
+                            </span>
+                            <span className="mt-0.5 block text-[11px] text-ink-500">
+                              {course.category.name}
+                            </span>
+                          </span>
+                        </label>
+                        {selectedCourse ? (
+                          <div className="mt-3 grid gap-3 sm:grid-cols-2 sm:pl-7">
+                            <Field
+                              id={`${courseId}-date`}
+                              label="Completion date"
+                              required
+                            >
+                              <input
+                                id={`${courseId}-date`}
+                                type="date"
+                                max={maxDate}
+                                required
+                                value={selectedCourse.completion_date}
+                                onChange={(event) =>
+                                  updatePriorCourse(course.id, {
+                                    completion_date: event.target.value,
+                                  })
+                                }
+                                className="ocms-input bg-white"
+                              />
+                            </Field>
+                            <Field
+                              id={`${courseId}-grade`}
+                              label="Grade (optional)"
+                            >
+                              <input
+                                id={`${courseId}-grade`}
+                                maxLength={20}
+                                value={selectedCourse.grade}
+                                onChange={(event) =>
+                                  updatePriorCourse(course.id, {
+                                    grade: event.target.value,
+                                  })
+                                }
+                                className="ocms-input"
+                              />
+                            </Field>
+                          </div>
+                        ) : null}
+                      </div>
+                    )
+                  })
+                )}
+              </div>
+            </FormSection>
+          ) : null}
 
           {mode === 'create' ? (
             <FormSection

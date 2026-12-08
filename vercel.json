@@ -5,7 +5,13 @@
       "root": "frontend",
       "framework": "vite",
       "installCommand": "npm ci",
-      "buildCommand": "npm run build"
+      "buildCommand": "npm run build",
+      "rewrites": [
+        {
+          "source": "/(.*)",
+          "destination": "/index.html"
+        }
+      ]
     },
     "api": {
       "root": "backend",
@@ -19,6 +25,13 @@
     }
   },
   "rewrites": [
+    {
+      "source": "/api/health",
+      "destination": {
+        "service": "api",
+        "path": "/health"
+      }
+    },
     {
       "source": "/api/(.*)",
       "destination": {

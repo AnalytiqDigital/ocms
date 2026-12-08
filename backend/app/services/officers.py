@@ -17,7 +17,8 @@ from sqlalchemy.orm import selectinload
 
 from app.core.cache import invalidate_officer_eligibility
 from app.core.clock import local_today
-from app.models.eligibility import CourseEligibilityEvaluation
+from app.models.courses import Course, CourseEligibilityRule
+from app.models.eligibility import CourseEligibilityEvaluation, OfficerCourseRecord
 from app.models.personnel import (
     Corps,
     Department,
@@ -36,6 +37,7 @@ from app.schemas.personnel import (
     CsvImportResult,
     OfficerCreate,
     OfficerUpdate,
+    PriorCourseCreate,
     QualificationCreate,
 )
 from app.services.audit import log_activity
@@ -248,6 +250,44 @@ async def _load_officer_type(
     return officer_type
 
 
+async def _validate_prior_courses(
+    session: AsyncSession,
+    course_entries: list[PriorCourseCreate],
+    *,
+    corps: Corps,
+) -> None:
+    if not course_entries:
+        return
+
+    course_ids = {entry.course_id for entry in course_entries}
+    courses = (
+        await session.scalars(
+            select(Course)
+            .where(Course.id.in_(course_ids), Course.deleted_at.is_(None))
+            .options(
+                selectinload(Course.eligibility).selectinload(
+                    CourseEligibilityRule.corps
+                )
+            )
+        )
+    ).all()
+    courses_by_id = {course.id: course for course in courses}
+    if len(courses_by_id) != len(course_ids):
+        raise OfficerValidationError("One or more selected courses do not exist.")
+
+    for course_id in course_ids:
+        course = courses_by_id[course_id]
+        eligible_corps_ids = (
+            {eligible_corps.id for eligible_corps in course.eligibility.corps}
+            if course.eligibility is not None
+            else set()
+        )
+        if corps.id not in eligible_corps_ids:
+            raise OfficerValidationError(
+                "Each previously completed course must be eligible for the selected corps."
+            )
+
+
 async def _ensure_unique(
     session: AsyncSession,
     *,
@@ -348,6 +388,11 @@ async def create_officer(
     department = await _load_department(session, payload.department_id)
     unit = await _load_unit(session, payload.unit_id)
     officer_type = await _load_officer_type(session, payload.officer_type_id)
+    await _validate_prior_courses(
+        session,
+        payload.prior_completed_courses,
+        corps=corps,
+    )
     await _ensure_unique(
         session,
         service_number=payload.service_number,
@@ -377,6 +422,18 @@ async def create_officer(
             ),
         )
     try:
+        await session.flush()
+        for entry in payload.prior_completed_courses:
+            session.add(
+                OfficerCourseRecord(
+                    officer_id=officer.id,
+                    course_id=entry.course_id,
+                    status="completed",
+                    completion_date=entry.completion_date,
+                    grade=entry.grade,
+                    remarks="Recorded during officer onboarding.",
+                )
+            )
         await session.commit()
     except IntegrityError as exc:
         await session.rollback()
