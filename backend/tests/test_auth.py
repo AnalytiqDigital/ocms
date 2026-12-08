@@ -208,3 +208,12 @@ async def test_health_reports_database_connection(client: AsyncClient) -> None:
 
     assert response.status_code == 200
     assert response.json()["database"] == "connected"
+
+
+async def test_api_health_alias_reports_database_connection(
+    client: AsyncClient,
+) -> None:
+    response = await client.get("/api/health")
+
+    assert response.status_code == 200
+    assert response.json()["database"] == "connected"

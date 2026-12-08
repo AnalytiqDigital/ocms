@@ -15,6 +15,11 @@ _settings = get_settings()
 
 
 @router.get("/health", summary="Liveness and database connectivity")
+@router.get(
+    "/api/health",
+    summary="Liveness and database connectivity",
+    include_in_schema=False,
+)
 async def health(session: Annotated[AsyncSession, Depends(get_db)]) -> dict[str, str]:
     try:
         await session.execute(text("SELECT 1"))
