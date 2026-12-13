@@ -52,7 +52,7 @@ export function Modal({
     <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center sm:p-4">
       <button
         type="button"
-        className="absolute inset-0 bg-forest-950/60 backdrop-blur-[2px]"
+        className="absolute inset-0 z-0 bg-forest-950/60 backdrop-blur-[2px]"
         onClick={onClose}
         aria-label="Close dialog"
       />
@@ -62,7 +62,7 @@ export function Modal({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`relative flex max-h-[92svh] w-full flex-col overflow-hidden rounded-t-2xl border border-cream-200 bg-white shadow-[0_32px_80px_-24px_rgba(4,21,15,0.55)] outline-none sm:rounded-2xl ${WIDTHS[width]}`}
+        className={`relative z-10 flex max-h-[92svh] w-full flex-col overflow-hidden rounded-t-2xl border border-cream-200 bg-white shadow-[0_32px_80px_-24px_rgba(4,21,15,0.55)] outline-none sm:rounded-2xl ${WIDTHS[width]}`}
       >
         <header className="flex items-start justify-between gap-4 border-b border-cream-200 bg-cream-50/70 px-5 py-4 sm:px-6">
           <div>
