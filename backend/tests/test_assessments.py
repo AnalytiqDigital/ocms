@@ -169,6 +169,26 @@ async def test_pt6_02_completion_issues_secure_link(
     assert completed["completed_at"] is not None
     assert completed["recorded_by"] == "Test Administrator"
 
+    cancelled = await client.post(
+        f"/api/v1/course-assignments/{record['assignment_id']}/cancel",
+        json={
+            "justification": "Cannot cancel an assignment after attendance completion."
+        },
+    )
+    assert cancelled.status_code == 409
+    assert "completed attendance" in cancelled.json()["detail"]
+
+    history = await client.get(
+        f"/api/v1/officers/{record['officer']['id']}/course-history"
+    )
+    assert history.status_code == 200, history.text
+    history_payload = history.json()
+    assert history_payload["nominations"][0]["status"] == "approved"
+    assert history_payload["attendance"][0]["completion_status"] == "completed"
+    assert history_payload["records"][0]["source"] == "attendance"
+    assert history_payload["records"][0]["source_attendance_id"] == record["id"]
+    assert history_payload["records"][0]["status"] == "completed"
+
     link = completed["feedback"]
     assert link is not None
     assert link["status"] == "pending"
@@ -469,6 +489,21 @@ async def test_pt6_07_verified_grades_and_officer_filter(
     assert amended.json()["id"] == body["id"]
     assert amended.json()["grade"] == "merit"
     assert Decimal(str(amended.json()["score"])) == Decimal("84")
+
+    history = await client.get(
+        f"/api/v1/officers/{record['officer']['id']}/course-history"
+    )
+    assert history.status_code == 200, history.text
+    course_record = history.json()["records"][0]
+    assert course_record["grade"] == "merit"
+    assert course_record["status"] == "completed"
+    assert course_record["source_attendance_id"] == record["id"]
+
+    locked_attendance = await _patch_attendance(
+        client, record["id"], completion_status="incomplete"
+    )
+    assert locked_attendance.status_code == 409
+    assert "course grade has been verified" in locked_attendance.json()["detail"]
 
     officer_grades = await client.get(
         "/api/v1/course-grades",

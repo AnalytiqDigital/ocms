@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 
 class Settings(BaseSettings):
@@ -111,6 +112,11 @@ class Settings(BaseSettings):
         # Managed Postgres providers hand out libpq-style URLs (`?sslmode=require`).
         # asyncpg rejects that keyword, so translate it to its `ssl` equivalent.
         if value.startswith("postgresql+asyncpg://"):
+            parsed_url = make_url(value)
+            if "channel_binding" in parsed_url.query:
+                value = parsed_url.difference_update_query(
+                    ["channel_binding"]
+                ).render_as_string(hide_password=False)
             value = re.sub(r"([?&])sslmode=", r"\1ssl=", value)
         return value
 

@@ -83,8 +83,8 @@ What each line does:
 
 - `$env:DATABASE_URL = "..."` — sets the target database for this window. It
   overrides `backend\.env`, so local development is untouched.
-- `-m alembic upgrade head` — applies every migration, `0001`→`0013`, in order.
-- `-m alembic current` — prints the revision now installed; expect `0013_ocr_gap_analysis (head)`.
+- `-m alembic upgrade head` — applies every migration, `0001`→`0014`, in order.
+- `-m alembic current` — prints the revision now installed; expect `0014_course_history_attendance (head)`.
 
 If this fails, nothing else will work: check that the host is reachable and the
 password has no unescaped `@` or `?` (URL-encode those as `%40` / `%3F`).
@@ -132,6 +132,11 @@ course catalogue, roles, and the first administrator. It does not copy local
 officers, nominations, assignments, attendance, or course history. Those records
 are not included as export files in this repository, and GitHub is not a data
 store. Do not commit database dumps or credentials.
+
+For new activity, completing an attendance record now synchronizes the
+officer's eligibility course history. A verified course grade takes precedence:
+passing grades count as completed, while fail/incomplete grades do not. A
+nomination by itself never satisfies a course prerequisite.
 
 An exact migration needs an export from the database currently used by localhost
 and a confirmed cloud database target. If the cloud database already contains

@@ -736,6 +736,15 @@ async def override_remove_nomination(
             raise NominationConflict(
                 "A completed course assignment cannot be removed by override."
             )
+        attendance = await session.scalar(
+            select(CourseAttendance).where(
+                CourseAttendance.assignment_id == assignment.id
+            )
+        )
+        if attendance is not None and attendance.completion_status == "completed":
+            raise NominationConflict(
+                "An assignment with completed attendance cannot be removed."
+            )
         assignment.status = "cancelled"
         assignment.remarks = (
             "Removed by manual command override: " f"{payload.justification}"

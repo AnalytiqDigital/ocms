@@ -85,6 +85,8 @@ async def backfill(session: AsyncSession, *, apply: bool) -> BackfillSummary:
             OfficerCourseRecord(
                 officer_id=assignment.officer_id,
                 course_id=assignment.course_id,
+                source="attendance",
+                source_attendance_id=attendance.id,
                 status="completed" if completed else "failed",
                 completion_date=(
                     _completion_date(attendance, course, assignment)

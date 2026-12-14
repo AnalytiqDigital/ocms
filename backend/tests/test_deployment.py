@@ -247,6 +247,11 @@ def test_managed_postgres_urls_are_normalised_for_asyncpg() -> None:
 
     assert extra.database_url.endswith("?ssl=require&application_name=ocms")
 
+    neon_pooler = Settings(
+        database_url=f"{NEON_STYLE_URL}&channel_binding=require"
+    )
+    assert neon_pooler.database_url == NEON_STYLE_ASYNC_URL
+
 
 def test_serverless_engine_uses_a_null_pool() -> None:
     """PT-8.05: Vercel invocations must not hold a connection pool open."""

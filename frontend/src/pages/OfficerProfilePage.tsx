@@ -28,13 +28,21 @@ import {
 import { EmptyState } from '@/components/EmptyState'
 import { Modal } from '@/components/Modal'
 import { GradeBadge } from '@/components/assessment/AssessmentBadges'
+import { MarkAttendanceDialog } from '@/components/assessment/MarkAttendanceDialog'
 import { LegacyCertificateSection } from '@/components/legacy/LegacyCertificateSection'
+import { NominationDetailDialog } from '@/components/nominations/NominationDetailDialog'
 import { OfficerFormDialog } from '@/components/officers/OfficerFormDialog'
 import { OfficerStatusBadge } from '@/components/officers/OfficerStatusBadge'
 import { PromoteOfficerDialog } from '@/components/officers/PromoteOfficerDialog'
 import { useAuth } from '@/context/AuthContext'
 import { ApiError } from '@/lib/api'
-import { formatGradeScore, gradesApi } from '@/lib/assessment'
+import {
+  ATTENDANCE_STATUS_LABELS,
+  COMPLETION_STATUS_LABELS,
+  attendanceApi,
+  formatGradeScore,
+  gradesApi,
+} from '@/lib/assessment'
 import {
   calculateAge,
   formatDateTime,
@@ -46,7 +54,11 @@ import {
   type CareerEventKind,
 } from '@/lib/personnel'
 import { getInitials } from '@/lib/user'
-import type { CourseGrade } from '@/types/assessment'
+import type {
+  AttendanceRecord,
+  CourseGrade,
+  OfficerCourseHistory,
+} from '@/types/assessment'
 import type { OfficerDetail, OfficerPromotionResult } from '@/types/personnel'
 
 type PageStatus = 'loading' | 'ready' | 'missing' | 'error'
@@ -175,10 +187,51 @@ export function OfficerProfilePage() {
 
   const canWrite = user?.permissions.includes('officers:write') ?? false
   const canReadGrades = user?.permissions.includes('grades:read') ?? false
+  const canManageAttendance =
+    user?.permissions.includes('attendance:manage') ?? false
+  const canOverrideNomination =
+    user?.permissions.includes('nominations:approve') ?? false
 
   const [grades, setGrades] = useState<CourseGrade[] | null>(null)
   const [gradesError, setGradesError] = useState<string | null>(null)
   const [gradesAttempt, setGradesAttempt] = useState(0)
+  const [courseHistory, setCourseHistory] =
+    useState<OfficerCourseHistory | null>(null)
+  const [courseHistoryError, setCourseHistoryError] = useState<string | null>(
+    null,
+  )
+  const [courseHistoryAttempt, setCourseHistoryAttempt] = useState(0)
+  const [attendanceEditing, setAttendanceEditing] =
+    useState<AttendanceRecord | null>(null)
+  const [nominationEditing, setNominationEditing] = useState<string | null>(
+    null,
+  )
+  const [attendanceEditLoading, setAttendanceEditLoading] = useState(false)
+  const [attendanceEditError, setAttendanceEditError] = useState<string | null>(
+    null,
+  )
+
+  useEffect(() => {
+    if (!officerId) {
+      setCourseHistory(null)
+      return
+    }
+    const controller = new AbortController()
+    setCourseHistory(null)
+    setCourseHistoryError(null)
+    personnelApi
+      .courseHistory(officerId, controller.signal)
+      .then(setCourseHistory)
+      .catch((requestError: unknown) => {
+        if (isAbortError(requestError)) return
+        setCourseHistoryError(
+          requestError instanceof ApiError
+            ? requestError.message
+            : 'Officer course history could not be loaded.',
+        )
+      })
+    return () => controller.abort()
+  }, [officerId, courseHistoryAttempt])
 
   useEffect(() => {
     if (!officerId || !canReadGrades) {
@@ -253,6 +306,22 @@ export function OfficerProfilePage() {
       )
     } finally {
       setArchiving(false)
+    }
+  }
+
+  async function editAttendance(attendanceId: string) {
+    setAttendanceEditLoading(true)
+    setAttendanceEditError(null)
+    try {
+      setAttendanceEditing(await attendanceApi.get(attendanceId))
+    } catch (requestError) {
+      setAttendanceEditError(
+        requestError instanceof ApiError
+          ? requestError.message
+          : 'The attendance record could not be opened.',
+      )
+    } finally {
+      setAttendanceEditLoading(false)
     }
   }
 
@@ -673,29 +742,200 @@ export function OfficerProfilePage() {
           <section
             className="ocms-card overflow-hidden"
             aria-labelledby="course-history"
-          >            <div id="course-history">
+          >
+            <div id="course-history">
               <SectionHeader
                 icon={BookOpen}
                 title="Course history"
                 description="Nominations, attendance, and completions"
               />
             </div>
-            <div className="flex flex-col items-center px-6 py-10 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-full border border-cream-200 bg-cream-50 text-forest-700">
-                <BookOpen className="h-5 w-5" aria-hidden="true" />
+            {courseHistoryError ? (
+              <div className="px-5 py-6 text-center" role="alert">
+                <p className="text-xs text-ink-600">{courseHistoryError}</p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCourseHistoryAttempt((value) => value + 1)
+                  }
+                  className="ocms-btn-secondary mt-3 px-3 py-1.5 text-xs"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  Retry
+                </button>
               </div>
-              <h3 className="mt-4 text-sm font-semibold text-forest-900">
-                Course history not yet connected
-              </h3>
-              <p className="mt-1.5 max-w-md text-xs leading-5 text-ink-600">
-                The full nomination and attendance timeline will appear here
-                once the training record history is connected. Verified course
-                grades are listed below.
-              </p>
-              <Link to="/courses" className="ocms-btn-secondary mt-4">
-                Open courses workspace
-              </Link>
-            </div>
+            ) : courseHistory === null ? (
+              <div className="flex items-center justify-center gap-2 px-5 py-10 text-xs text-ink-500">
+                <LoaderCircle
+                  className="h-4 w-4 animate-spin"
+                  aria-hidden="true"
+                />
+                Loading course history…
+              </div>
+            ) : (
+              <div className="divide-y divide-cream-200">
+                <div className="px-5 py-4">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-500">
+                    Nominations
+                  </h3>
+                  {courseHistory.nominations === null ? (
+                    <p className="mt-2 text-xs text-ink-500">
+                      Nomination history is unavailable with your current
+                      permissions.
+                    </p>
+                  ) : courseHistory.nominations.length === 0 ? (
+                    <p className="mt-2 text-xs text-ink-500">
+                      No course nominations are recorded for this officer.
+                    </p>
+                  ) : (
+                    <ul className="mt-2 divide-y divide-cream-100">
+                      {courseHistory.nominations.map((nomination) => (
+                        <li
+                          key={nomination.id}
+                          className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-forest-900">
+                              {nomination.course.code} · {nomination.course.title}
+                            </p>
+                            <p className="mt-0.5 text-xs capitalize text-ink-500">
+                              {nomination.status.replace(/_/g, ' ')} · Nominated{' '}
+                              {formatDateTime(nomination.created_at)}
+                            </p>
+                            {nomination.decision_comment ? (
+                              <p className="mt-1 text-xs text-ink-600">
+                                {nomination.decision_comment}
+                              </p>
+                            ) : null}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setNominationEditing(nomination.id)
+                            }
+                            className="ocms-btn-secondary shrink-0 px-3 py-1.5 text-xs"
+                          >
+                            Review nomination
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div className="px-5 py-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-500">
+                      Attendance and completion
+                    </h3>
+                    {attendanceEditLoading ? (
+                      <LoaderCircle
+                        className="h-4 w-4 animate-spin text-forest-700"
+                        aria-label="Opening attendance record"
+                      />
+                    ) : null}
+                  </div>
+                  {attendanceEditError ? (
+                    <p role="alert" className="mt-2 text-xs text-red-700">
+                      {attendanceEditError}
+                    </p>
+                  ) : null}
+                  {courseHistory.attendance === null ? (
+                    <p className="mt-2 text-xs text-ink-500">
+                      Attendance history is unavailable with your current
+                      permissions.
+                    </p>
+                  ) : courseHistory.attendance.length === 0 ? (
+                    <p className="mt-2 text-xs text-ink-500">
+                      No attendance records are recorded for this officer.
+                    </p>
+                  ) : (
+                    <ul className="mt-2 divide-y divide-cream-100">
+                      {courseHistory.attendance.map((record) => (
+                        <li
+                          key={record.id}
+                          className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-forest-900">
+                              {record.course.code} · {record.course.title}
+                            </p>
+                            <p className="mt-0.5 text-xs text-ink-500">
+                              {ATTENDANCE_STATUS_LABELS[record.attendance_status]}{' '}
+                              ·{' '}
+                              {COMPLETION_STATUS_LABELS[record.completion_status]}
+                              {record.grade ? ` · Grade: ${record.grade}` : ''}
+                              {record.assignment_status === 'cancelled'
+                                ? ' · Assignment cancelled'
+                                : ''}
+                            </p>
+                            {record.completed_at ? (
+                              <p className="mt-0.5 text-xs text-ink-500">
+                                Completed {formatDateTime(record.completed_at)}
+                              </p>
+                            ) : null}
+                            {record.remarks ? (
+                              <p className="mt-1 text-xs text-ink-600">
+                                {record.remarks}
+                              </p>
+                            ) : null}
+                          </div>
+                          {canManageAttendance ? (
+                            <button
+                              type="button"
+                              onClick={() => void editAttendance(record.id)}
+                              disabled={attendanceEditLoading}
+                              className="ocms-btn-secondary shrink-0 px-3 py-1.5 text-xs"
+                            >
+                              <Pencil
+                                className="h-3.5 w-3.5"
+                                aria-hidden="true"
+                              />
+                              Edit attendance
+                            </button>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div className="px-5 py-4">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-500">
+                    Eligibility course records
+                  </h3>
+                  {courseHistory.records.length === 0 ? (
+                    <p className="mt-2 text-xs text-ink-500">
+                      No completed course history is recorded for eligibility
+                      checks.
+                    </p>
+                  ) : (
+                    <ul className="mt-2 divide-y divide-cream-100">
+                      {courseHistory.records.map((record) => (
+                        <li key={record.id} className="py-3">
+                          <p className="text-sm font-medium text-forest-900">
+                            {record.course.code} · {record.course.title}
+                          </p>
+                          <p className="mt-0.5 text-xs capitalize text-ink-500">
+                            {record.status.replace(/_/g, ' ')}
+                            {record.completion_date
+                              ? ` · ${formatServiceDate(record.completion_date)}`
+                              : ''}
+                            {record.grade ? ` · Grade: ${record.grade}` : ''}
+                            {` · Source: ${record.source.replace(/_/g, ' ')}`}
+                          </p>
+                          {record.remarks ? (
+                            <p className="mt-1 text-xs text-ink-600">
+                              {record.remarks}
+                            </p>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            )}
           </section>
 
           {canReadGrades ? (
@@ -901,6 +1141,18 @@ export function OfficerProfilePage() {
         />
       ) : null}
 
+      {nominationEditing ? (
+        <NominationDetailDialog
+          nominationId={nominationEditing}
+          canOverride={canOverrideNomination}
+          onClose={() => setNominationEditing(null)}
+          onUpdated={() => {
+            setNominationEditing(null)
+            setCourseHistoryAttempt((value) => value + 1)
+          }}
+        />
+      ) : null}
+
       {promoteOpen ? (
         <PromoteOfficerDialog
           officer={officer}
@@ -909,6 +1161,17 @@ export function OfficerProfilePage() {
             setOfficer(result.officer)
             setPromotionResult(result)
             setPromoteOpen(false)
+          }}
+        />
+      ) : null}
+
+      {attendanceEditing ? (
+        <MarkAttendanceDialog
+          record={attendanceEditing}
+          onClose={() => setAttendanceEditing(null)}
+          onSaved={() => {
+            setAttendanceEditing(null)
+            setCourseHistoryAttempt((value) => value + 1)
           }}
         />
       ) : null}

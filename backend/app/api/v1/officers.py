@@ -20,9 +20,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_permissions
 from app.core.config import get_settings
-from app.core.permissions import PermissionCode
+from app.core.permissions import PermissionCode, RoleCode
 from app.db.session import get_db
 from app.models.user import User
+from app.schemas.course_history import OfficerCourseHistoryResponse
 from app.schemas.personnel import (
     CsvImportResult,
     OfficerCreate,
@@ -42,6 +43,7 @@ from app.services.officers import (
     archive_officer,
     create_officer,
     get_officer,
+    get_officer_course_history,
     get_reference_data,
     import_officers_from_csv,
     list_officers,
@@ -208,6 +210,35 @@ async def read_officer(
 ) -> OfficerDetail:
     officer = await get_officer(session, officer_id)
     return OfficerDetail.model_validate(officer)
+
+
+@router.get(
+    "/{officer_id}/course-history",
+    response_model=OfficerCourseHistoryResponse,
+    summary="Read course nominations, attendance, and eligibility history",
+)
+async def read_officer_course_history(
+    officer_id: uuid.UUID,
+    session: Annotated[AsyncSession, Depends(get_db)],
+    actor: Annotated[User, Depends(_read_access)],
+) -> OfficerCourseHistoryResponse:
+    is_super_admin = RoleCode.SUPER_ADMIN.value in actor.role_codes
+    return await get_officer_course_history(
+        session,
+        officer_id,
+        include_nominations=(
+            is_super_admin
+            or actor.has_permission(PermissionCode.NOMINATIONS_READ.value)
+        ),
+        include_attendance=(
+            is_super_admin
+            or actor.has_permission(PermissionCode.ATTENDANCE_READ.value)
+        ),
+        include_grades=(
+            is_super_admin
+            or actor.has_permission(PermissionCode.GRADES_READ.value)
+        ),
+    )
 
 
 @router.patch(

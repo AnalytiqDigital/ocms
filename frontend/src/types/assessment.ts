@@ -93,6 +93,50 @@ export interface AttendanceUpdateInput {
   remarks?: string
 }
 
+export interface CourseNominationHistory {
+  id: string
+  course: CourseBrief
+  status: string
+  justification: string
+  decision_comment: string | null
+  submitted_at: string | null
+  decided_at: string | null
+  withdrawn_at: string | null
+  created_at: string
+  updated_at: string
+  assignment_id: string | null
+}
+
+export interface CourseAttendanceHistory {
+  id: string
+  assignment_id: string
+  assignment_status: string
+  course: CourseBrief
+  attendance_status: AttendanceStatus
+  completion_status: CompletionStatus
+  completed_at: string | null
+  recorded_at: string | null
+  remarks: string
+  grade: CourseGradeValue | null
+}
+
+export interface OfficerCourseRecordHistory {
+  id: string
+  course: CourseBrief
+  source: 'onboarding' | 'attendance' | 'legacy_certificate' | 'manual' | 'imported'
+  source_attendance_id: string | null
+  status: 'completed' | 'in_progress' | 'failed' | 'withdrawn'
+  completion_date: string | null
+  grade: string | null
+  remarks: string
+}
+
+export interface OfficerCourseHistory {
+  nominations: CourseNominationHistory[] | null
+  attendance: CourseAttendanceHistory[] | null
+  records: OfficerCourseRecordHistory[]
+}
+
 export interface FeedbackQuestion {
   id: string
   prompt: string

@@ -1,5 +1,6 @@
 # Environment and secrets
 .env
+.env.local
 *.env
 !.env.example
 !.env.test
@@ -47,3 +48,4 @@ deploy/backups/
 
 # Handover builds: regenerate with package_release.sh, do not commit the ZIP
 handover/*.zip
+.neon

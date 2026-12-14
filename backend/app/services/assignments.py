@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.clock import local_today
+from app.models.assessment import CourseAttendance
 from app.models.courses import Course
 from app.models.personnel import Officer
 from app.models.user import User
@@ -87,6 +88,15 @@ async def cancel_assignment(
         )
     if row.status == "cancelled":
         raise AssignmentConflict("This course assignment is already cancelled.")
+    attendance = await session.scalar(
+        select(CourseAttendance).where(
+            CourseAttendance.assignment_id == row.id
+        )
+    )
+    if attendance is not None and attendance.completion_status == "completed":
+        raise AssignmentConflict(
+            "An assignment with completed attendance cannot be cancelled."
+        )
     course_start = row.course.start_date
     if course_start is not None and course_start < local_today():
         raise AssignmentConflict(

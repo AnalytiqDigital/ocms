@@ -549,8 +549,24 @@ async def update_attendance(
         raise AssessmentConflict(
             "Attendance cannot be recorded for a cancelled course assignment."
         )
+    if (
+        payload.completion_status is not None
+        and payload.completion_status.value != row.completion_status
+    ):
+        existing_grade = await session.scalar(
+            select(CourseGrade).where(
+                CourseGrade.assignment_id == row.assignment_id
+            )
+        )
+        if existing_grade is not None:
+            raise AssessmentConflict(
+                "Attendance completion cannot be changed after a course grade "
+                "has been verified."
+            )
+
     now = datetime.now(UTC)
     changed = False
+    eligibility_changed = False
 
     if payload.attendance_status is not None:
         row.attendance_status = payload.attendance_status.value
@@ -581,6 +597,7 @@ async def update_attendance(
                 row.completed_at = None
             row.completion_status = target
             changed = True
+            eligibility_changed = True
 
     if payload.remarks is not None:
         row.remarks = payload.remarks
@@ -596,7 +613,12 @@ async def update_attendance(
         row.recorded_by_id = actor.id
         row.recorded_at = now
 
+    if eligibility_changed:
+        await sync_course_record_from_attendance(session, row)
+
     await session.commit()
+    if eligibility_changed:
+        await invalidate_officer_eligibility()
     refreshed = await get_attendance(session, attendance_id)
     return attendance_read(refreshed)
 
@@ -1279,54 +1301,85 @@ async def list_grades(
     )
 
 
-async def _sync_course_record(
+async def sync_course_record_from_attendance(
     session: AsyncSession,
-    assignment: CourseAssignment,
     attendance: CourseAttendance,
     *,
-    grade: str,
-    now: datetime,
+    grade: str | None = None,
 ) -> None:
-    """Mirror a verified grade into the officer's course history.
+    """Keep the eligibility history aligned with attendance and verified grade.
 
     Eligibility prerequisite and duplicate-course checks read this table, so a
-    completed assignment without a record would leave the engine blind.
+    completed attendance without a record would leave the engine blind. A
+    verified grade takes precedence over attendance completion.
     """
+    existing_grade = None
+    if grade is None:
+        existing_grade = await session.scalar(
+            select(CourseGrade).where(
+                CourseGrade.assignment_id == attendance.assignment_id
+            )
+        )
+    effective_grade = grade or (
+        existing_grade.grade if existing_grade is not None else None
+    )
+    if effective_grade is not None:
+        completed = effective_grade in COMPLETED_GRADES
+        status = "completed" if completed else "failed"
+    else:
+        status = {
+            "completed": "completed",
+            "in_progress": "in_progress",
+            "incomplete": "failed",
+            "withdrawn": "withdrawn",
+        }[attendance.completion_status]
+        completed = status == "completed"
+
+    completed_at = _as_aware(attendance.completed_at)
+    completion_date = None
+    if completed:
+        completion_date = (
+            to_local(completed_at).date()
+            if completed_at is not None
+            else local_today()
+        )
+
     record = await session.scalar(
         select(OfficerCourseRecord)
-        .where(
-            OfficerCourseRecord.officer_id == assignment.officer_id,
-            OfficerCourseRecord.course_id == assignment.course_id,
-        )
+        .where(OfficerCourseRecord.source_attendance_id == attendance.id)
         .order_by(
             OfficerCourseRecord.created_at.desc(), OfficerCourseRecord.id.desc()
         )
         .limit(1)
     )
-    completed = grade in COMPLETED_GRADES
-    completion_date = None
-    if completed:
-        completed_at = _as_aware(attendance.completed_at)
-        completion_date = (
-            to_local(completed_at).date() if completed_at else local_today()
-        )
 
     if record is None:
         session.add(
             OfficerCourseRecord(
-                officer_id=assignment.officer_id,
-                course_id=assignment.course_id,
-                status="completed" if completed else "failed",
+                officer_id=attendance.officer_id,
+                course_id=attendance.course_id,
+                source="attendance",
+                source_attendance_id=attendance.id,
+                status=status,
                 completion_date=completion_date,
-                grade=grade,
-                remarks="Recorded from verified course grade.",
+                grade=effective_grade,
+                remarks=(
+                    "Recorded from verified course grade."
+                    if effective_grade is not None
+                    else "Recorded from attendance completion."
+                ),
             )
         )
         return
 
-    record.status = "completed" if completed else "failed"
+    record.status = status
     record.completion_date = completion_date
-    record.grade = grade
+    record.grade = effective_grade
+    record.remarks = (
+        "Recorded from verified course grade."
+        if effective_grade is not None
+        else "Recorded from attendance completion."
+    )
 
 
 async def upsert_grade(
@@ -1375,12 +1428,10 @@ async def upsert_grade(
         row.verified_by_id = actor.id
         row.verified_at = now
 
-    await _sync_course_record(
+    await sync_course_record_from_attendance(
         session,
-        assignment,
         attendance,
         grade=payload.grade.value,
-        now=now,
     )
     assignment.status = "completed"
     try:

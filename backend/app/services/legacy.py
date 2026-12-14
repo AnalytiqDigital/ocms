@@ -291,6 +291,7 @@ async def confirm_legacy_document(
     record = OfficerCourseRecord(
         officer_id=document.officer_id,
         course_id=course.id,
+        source="legacy_certificate",
         status="completed",
         completion_date=completion_date,
         grade=payload.grade or document.parsed_grade,

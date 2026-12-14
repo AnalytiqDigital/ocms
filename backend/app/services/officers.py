@@ -17,6 +17,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.cache import invalidate_officer_eligibility
 from app.core.clock import local_today
+from app.models.assessment import CourseAttendance, CourseGrade
 from app.models.courses import Course, CourseEligibilityRule
 from app.models.eligibility import CourseEligibilityEvaluation, OfficerCourseRecord
 from app.models.personnel import (
@@ -32,6 +33,13 @@ from app.models.personnel import (
     Unit,
 )
 from app.models.user import User
+from app.models.workflow import CourseNomination
+from app.schemas.course_history import (
+    CourseAttendanceHistoryRead,
+    CourseNominationHistoryRead,
+    OfficerCourseHistoryResponse,
+    OfficerCourseRecordHistoryRead,
+)
 from app.schemas.personnel import (
     CsvImportError,
     CsvImportResult,
@@ -203,6 +211,98 @@ async def get_officer(session: AsyncSession, officer_id: uuid.UUID) -> Officer:
     if officer is None:
         raise OfficerNotFound("Officer record not found.")
     return officer
+
+
+async def get_officer_course_history(
+    session: AsyncSession,
+    officer_id: uuid.UUID,
+    *,
+    include_nominations: bool,
+    include_attendance: bool,
+    include_grades: bool,
+) -> OfficerCourseHistoryResponse:
+    await get_officer(session, officer_id)
+
+    nominations = None
+    if include_nominations:
+        rows = await session.scalars(
+            select(CourseNomination)
+            .where(CourseNomination.officer_id == officer_id)
+            .order_by(
+                CourseNomination.created_at.desc(), CourseNomination.id.desc()
+            )
+        )
+        nominations = [
+            CourseNominationHistoryRead(
+                id=row.id,
+                course=row.course,
+                status=row.status,
+                justification=row.justification,
+                decision_comment=row.decision_comment,
+                submitted_at=row.submitted_at,
+                decided_at=row.decided_at,
+                withdrawn_at=row.withdrawn_at,
+                created_at=row.created_at,
+                updated_at=row.updated_at,
+                assignment_id=(
+                    row.assignment.id if row.assignment is not None else None
+                ),
+            )
+            for row in rows
+        ]
+
+    attendance = None
+    if include_attendance:
+        attendance_rows = await session.scalars(
+            select(CourseAttendance)
+            .where(CourseAttendance.officer_id == officer_id)
+            .order_by(
+                CourseAttendance.created_at.desc(), CourseAttendance.id.desc()
+            )
+        )
+        attendance_rows = list(attendance_rows)
+        grades = {}
+        if attendance_rows and include_grades:
+            grade_rows = await session.scalars(
+                select(CourseGrade).where(
+                    CourseGrade.assignment_id.in_(
+                        [row.assignment_id for row in attendance_rows]
+                    )
+                )
+            )
+            grades = {row.assignment_id: row.grade for row in grade_rows}
+        attendance = [
+            CourseAttendanceHistoryRead(
+                id=row.id,
+                assignment_id=row.assignment_id,
+                assignment_status=row.assignment.status,
+                course=row.course,
+                attendance_status=row.attendance_status,
+                completion_status=row.completion_status,
+                completed_at=row.completed_at,
+                recorded_at=row.recorded_at,
+                remarks=row.remarks,
+                grade=grades.get(row.assignment_id),
+            )
+            for row in attendance_rows
+        ]
+
+    records = await session.scalars(
+        select(OfficerCourseRecord)
+        .where(OfficerCourseRecord.officer_id == officer_id)
+        .order_by(
+            OfficerCourseRecord.completion_date.desc().nullslast(),
+            OfficerCourseRecord.created_at.desc(),
+        )
+    )
+    return OfficerCourseHistoryResponse(
+        nominations=nominations,
+        attendance=attendance,
+        records=[
+            OfficerCourseRecordHistoryRead.model_validate(row)
+            for row in records
+        ],
+    )
 
 
 async def _load_rank(session: AsyncSession, rank_id: uuid.UUID) -> Rank:
@@ -428,6 +528,7 @@ async def create_officer(
                 OfficerCourseRecord(
                     officer_id=officer.id,
                     course_id=entry.course_id,
+                    source="onboarding",
                     status="completed",
                     completion_date=entry.completion_date,
                     grade=entry.grade,

@@ -10,6 +10,7 @@ import type {
   OfficerUpdateInput,
   PersonnelReference,
 } from '@/types/personnel'
+import type { OfficerCourseHistory } from '@/types/assessment'
 
 function buildQuery(query: OfficerQuery): string {
   const params = new URLSearchParams()
@@ -52,6 +53,15 @@ export const personnelApi = {
   },
   get(officerId: string, signal?: AbortSignal): Promise<OfficerDetail> {
     return apiRequest<OfficerDetail>(`/officers/${officerId}`, { signal })
+  },
+  courseHistory(
+    officerId: string,
+    signal?: AbortSignal,
+  ): Promise<OfficerCourseHistory> {
+    return apiRequest<OfficerCourseHistory>(
+      `/officers/${officerId}/course-history`,
+      { signal },
+    )
   },
   create(payload: OfficerCreateInput): Promise<OfficerDetail> {
     return apiRequest<OfficerDetail>('/officers', {

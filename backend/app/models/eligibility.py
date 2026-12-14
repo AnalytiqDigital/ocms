@@ -47,8 +47,16 @@ class OfficerCourseRecord(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             f"status IN ({_COURSE_STATUS_SQL})", name="status_valid"
         ),
         CheckConstraint(
+            "source IN ('onboarding', 'attendance', 'legacy_certificate', 'manual', 'imported')",
+            name="source_valid",
+        ),
+        CheckConstraint(
             "status <> 'completed' OR completion_date IS NOT NULL",
             name="completion_date_required",
+        ),
+        UniqueConstraint(
+            "source_attendance_id",
+            name="course_record_source_attendance_unique",
         ),
         Index(
             "ix_officer_course_records_officer_course", "officer_id", "course_id"
@@ -61,6 +69,17 @@ class OfficerCourseRecord(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     course_id: Mapped[UUID] = mapped_column(
         ForeignKey("courses.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    source: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="manual", server_default="manual"
+    )
+    source_attendance_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(
+            "course_attendance.id",
+            name="fk_officer_course_records_attendance",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
     )
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default="completed", server_default="completed"

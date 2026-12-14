@@ -11,6 +11,7 @@ PT-2.18 required searchable intake number.
 from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
+from uuid import UUID
 
 from httpx import AsyncClient
 from sqlalchemy import func, select
@@ -156,13 +157,14 @@ async def test_onboarding_records_prior_courses_eligible_for_corps(
     async with seeded_factory() as session:
         record = await session.scalar(
             select(OfficerCourseRecord).where(
-                OfficerCourseRecord.officer_id == created.json()["id"],
-                OfficerCourseRecord.course_id == course["id"],
+                OfficerCourseRecord.officer_id == UUID(created.json()["id"]),
+                OfficerCourseRecord.course_id == UUID(course["id"]),
             )
         )
 
     assert record is not None
     assert record.status == "completed"
+    assert record.source == "onboarding"
     assert record.completion_date == date(2020, 6, 30)
     assert record.grade == "Pass"
 
