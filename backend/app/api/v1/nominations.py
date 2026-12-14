@@ -12,6 +12,7 @@ from app.api.deps import require_permissions
 from app.core.permissions import PermissionCode
 from app.db.session import get_db
 from app.models.user import User
+from app.schemas.eligibility import CourseEligibilityResultsResponse
 from app.schemas.workflow import (
     EligibleOfficerListResponse,
     NominationAction,
@@ -24,6 +25,7 @@ from app.schemas.workflow import (
     NominationTransitionInput,
 )
 from app.services.courses import get_course
+from app.services.eligibility import run_course_eligibility
 from app.services.nominations import (
     NominationFilters,
     create_nomination,
@@ -43,6 +45,22 @@ _read = require_permissions(PermissionCode.NOMINATIONS_READ)
 _create = require_permissions(PermissionCode.NOMINATIONS_CREATE)
 _review = require_permissions(PermissionCode.NOMINATIONS_REVIEW)
 _approve = require_permissions(PermissionCode.NOMINATIONS_APPROVE)
+
+
+@router.post(
+    "/eligible-officers/refresh",
+    response_model=CourseEligibilityResultsResponse,
+    summary="Refresh course eligibility before nominating an officer",
+)
+async def refresh_eligible_officers(
+    course_id: uuid.UUID,
+    session: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(_create)],
+) -> CourseEligibilityResultsResponse:
+    course = await get_course(session, course_id)
+    return await run_course_eligibility(
+        session, course, actor=current_user, page_size=1
+    )
 
 
 @router.get(

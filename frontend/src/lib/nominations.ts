@@ -1,4 +1,5 @@
 import { apiRequest } from '@/lib/api'
+import type { CourseEligibilityResults } from '@/types/eligibility'
 import type {
   EligibleOfficerListResponse,
   Nomination,
@@ -286,6 +287,15 @@ export const nominationsApi = {
     return apiRequest<EligibleOfficerListResponse>(
       `/nominations/eligible-officers?${params.toString()}`,
       { signal },
+    )
+  },
+  refreshEligibleOfficers(
+    courseId: string,
+  ): Promise<CourseEligibilityResults> {
+    const params = new URLSearchParams({ course_id: courseId })
+    return apiRequest<CourseEligibilityResults>(
+      `/nominations/eligible-officers/refresh?${params.toString()}`,
+      { method: 'POST' },
     )
   },
   create(payload: NominationCreateInput): Promise<NominationDetail> {

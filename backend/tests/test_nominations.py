@@ -278,6 +278,44 @@ def _actions(detail: dict[str, Any]) -> list[str]:
     return [entry["action"] for entry in detail["history"]]
 
 
+async def test_nomination_picker_refreshes_missing_eligibility_assessments(
+    client: AsyncClient, seeded_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await _login(client)
+    reference = await _reference(client)
+    course = await _create_course(
+        client, reference, code="NOM-AUTO-902", legacy_number=8902
+    )
+    officer = await _create_officer(
+        client, reference, "N/NOM-AUTO-001", "Eze"
+    )
+    await _add_record(seeded_factory, "N/NOM-AUTO-001")
+
+    before_refresh = await client.get(
+        "/api/v1/nominations/eligible-officers",
+        params={"course_id": course["id"]},
+    )
+    assert before_refresh.status_code == 200, before_refresh.text
+    assert before_refresh.json()["total"] == 0
+
+    refreshed = await client.post(
+        "/api/v1/nominations/eligible-officers/refresh",
+        params={"course_id": course["id"]},
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    assert refreshed.json()["summary"]["eligible"] == 1
+    assert refreshed.json()["items"][0]["officer"]["id"] == officer["id"]
+
+    eligible = await client.get(
+        "/api/v1/nominations/eligible-officers",
+        params={"course_id": course["id"]},
+    )
+    assert eligible.status_code == 200, eligible.text
+    assert [item["officer"]["id"] for item in eligible.json()["items"]] == [
+        officer["id"]
+    ]
+
+
 async def test_pt5_01_eligible_list_submission_and_audit(
     client: AsyncClient, seeded_factory: async_sessionmaker[AsyncSession]
 ) -> None:
@@ -576,10 +614,19 @@ async def test_pt5_08_separation_of_duties_and_authentication(
     )
 
     await _login(client, "nominator@ocms.example.com", "Nominator@2026")
+    refreshed = await client.post(
+        "/api/v1/nominations/eligible-officers/refresh",
+        params={"course_id": course["id"]},
+    )
+    assert refreshed.status_code == 200, refreshed.text
     nomination = await _create_nomination(
         client, course["id"], officers[0]["id"]
     )
     assert nomination["status"] == "submitted"
+    second_nomination = await _create_nomination(
+        client, course["id"], officers[1]["id"]
+    )
+    assert second_nomination["status"] == "submitted"
     forbidden_approval = await _action(
         client, nomination["id"], "approve", APPROVAL_COMMENT
     )
@@ -597,6 +644,18 @@ async def test_pt5_08_separation_of_duties_and_authentication(
         json=_nomination_payload(course["id"], officers[1]["id"]),
     )
     assert cannot_create.status_code == 403
+
+    await make_user(
+        email="officer.viewer@ocms.example.com",
+        password="Officer@2026",
+        role_code="officer",
+    )
+    await _login(client, "officer.viewer@ocms.example.com", "Officer@2026")
+    dashboard = await client.get("/api/v1/dashboard/summary")
+    assert dashboard.status_code == 200, dashboard.text
+    assert dashboard.json()["pending_nominations"] == 2
+    assert dashboard.json()["nomination_queue_visible"] is False
+    assert dashboard.json()["nomination_queue"] == []
 
     await _login(client, "approver@ocms.example.com", "Approver@2026")
     approved = await _action_ok(

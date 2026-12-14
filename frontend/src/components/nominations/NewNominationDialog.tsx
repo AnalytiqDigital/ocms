@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
   BadgeCheck,
@@ -68,6 +68,10 @@ export function NewNominationDialog({
   const [submit, setSubmit] = useState(true)
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
+  const eligibilityRefresh = useRef<{
+    courseId: string
+    promise: Promise<void>
+  } | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -123,10 +127,27 @@ export function NewNominationDialog({
     }
     const controller = new AbortController()
     setOfficersLoading(true)
+    let refresh =
+      eligibilityRefresh.current?.courseId === courseId
+        ? eligibilityRefresh.current.promise
+        : undefined
+    if (!refresh) {
+      const request = nominationsApi
+        .refreshEligibleOfficers(courseId)
+        .then(() => undefined)
+      refresh = request
+      eligibilityRefresh.current = { courseId, promise: request }
+      void request.catch(() => {
+        if (eligibilityRefresh.current?.promise === request) {
+          eligibilityRefresh.current = null
+        }
+      })
+    }
     const timer = window.setTimeout(
-      () => {
-        nominationsApi
-          .eligibleOfficers(
+      async () => {
+        try {
+          await refresh
+          const response = await nominationsApi.eligibleOfficers(
             courseId,
             {
               q: search.trim() || undefined,
@@ -135,26 +156,23 @@ export function NewNominationDialog({
             },
             controller.signal,
           )
-          .then((response) => {
-            setOfficers(response.items)
-            setOfficersPage(response.page)
-            setOfficersPages(response.pages)
-            setOfficersTotal(response.total)
-          })
-          .catch((requestError: unknown) => {
-            if (isAbortError(requestError)) return
-            setOfficersError(
-              errorMessage(
-                requestError,
-                'The eligible officer list could not be loaded.',
-              ),
-            )
-          })
-          .finally(() => {
-            if (!controller.signal.aborted) {
-              setOfficersLoading(false)
-            }
-          })
+          setOfficers(response.items)
+          setOfficersPage(response.page)
+          setOfficersPages(response.pages)
+          setOfficersTotal(response.total)
+        } catch (requestError: unknown) {
+          if (isAbortError(requestError)) return
+          setOfficersError(
+            errorMessage(
+              requestError,
+              'The eligible officer list could not be loaded.',
+            ),
+          )
+        } finally {
+          if (!controller.signal.aborted) {
+            setOfficersLoading(false)
+          }
+        }
       },
       search.trim() ? 300 : 0,
     )

@@ -15,8 +15,17 @@ import { EmptyState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
 import { UpcomingCoursesAlert } from '@/components/dashboard/UpcomingCoursesAlert'
 import { useAuth } from '@/context/AuthContext'
+import { COURSE_STATUS_TONES, formatCourseStatus } from '@/lib/courses'
 import { dashboardApi } from '@/lib/dashboard'
-import { formatDateTime, formatLongDate } from '@/lib/format'
+import {
+  formatDateTime,
+  formatLongDate,
+  formatServiceDate,
+} from '@/lib/format'
+import {
+  NOMINATION_STATUS_LABELS,
+  NOMINATION_STATUS_TONES,
+} from '@/lib/nominations'
 import { getDisplayName, getRoleSummary } from '@/lib/user'
 import type { DashboardSummary } from '@/types/dashboard'
 
@@ -44,7 +53,8 @@ const METRIC_SLOTS: readonly MetricSlot[] = [
   },
   {
     label: 'Attendance Rate',
-    description: 'Current course average',
+    description:
+      'Present / (present + absent) for on-course records; excused excluded',
     icon: ClipboardList,
   },
 ]
@@ -109,6 +119,14 @@ export function DashboardPage() {
     return null
   }
 
+  const canSeeNominationQueue = user.permissions.some((permission) =>
+    [
+      'nominations:create',
+      'nominations:review',
+      'nominations:approve',
+    ].includes(permission),
+  )
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -139,15 +157,30 @@ export function DashboardPage() {
             Key indicators
           </h2>
           <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-ink-500">
-            Live data pending module activation
+            Live operational data
           </p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {METRIC_SLOTS.map(({ label, description, icon: Icon }) => {
-            const value =
-              label === 'Total Officers' && summary
+            const value: number | string | null = summary
+              ? label === 'Total Officers'
                 ? summary.total_officers
-                : null
+                : label === 'Active Courses'
+                  ? summary.active_courses
+                  : label === 'Pending Nominations'
+                    ? summary.pending_nominations
+                    : summary.attendance_rate === null
+                      ? null
+                      : `${summary.attendance_rate}%`
+              : null
+            const statusLabel =
+              summary === null
+                ? summaryLoading
+                  ? 'Loading'
+                  : 'Unavailable'
+                : value === null
+                  ? 'No attendance records'
+                  : 'Live database'
             return (
               <article key={label} className="ocms-card p-5">
                 <div className="flex items-start justify-between gap-3">
@@ -161,7 +194,7 @@ export function DashboardPage() {
                       }`}
                       aria-label={
                         value === null
-                          ? `${label}: no data available`
+                          ? `${label}: ${statusLabel.toLowerCase()}`
                           : `${label}: ${value}`
                       }
                     >
@@ -183,7 +216,7 @@ export function DashboardPage() {
                       }`}
                       aria-hidden="true"
                     />
-                    {value === null ? 'Awaiting data source' : 'Live database'}
+                    {statusLabel}
                   </span>
                 </div>
               </article>
@@ -206,7 +239,7 @@ export function DashboardPage() {
                 Course pipeline
               </h2>
               <p className="mt-0.5 text-xs text-ink-500">
-                Courses by phase, capacity, and delivery status
+                Upcoming and in-delivery courses
               </p>
             </div>
             <Link
@@ -216,16 +249,64 @@ export function DashboardPage() {
               Open courses
             </Link>
           </header>
-          <EmptyState
-            icon={GraduationCap}
-            title="No course records available"
-            description="This panel will display live course allocations and delivery progress once the Courses module is connected."
-            action={
-              <Link to="/courses" className="ocms-btn-secondary">
-                View course workspace
-              </Link>
-            }
-          />
+          {summaryLoading ? (
+            <p
+              className="px-5 py-8 text-center text-xs text-ink-500"
+              role="status"
+            >
+              Loading course pipeline…
+            </p>
+          ) : summary?.course_pipeline.length ? (
+            <ul className="divide-y divide-cream-200">
+              {summary.course_pipeline.map((course) => (
+                <li
+                  key={course.id}
+                  className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-forest-900">
+                      {course.code} · {course.title}
+                    </p>
+                    <p className="mt-1 text-[11px] text-ink-500">
+                      Starts{' '}
+                      {formatServiceDate(course.start_date, 'Date not set')}
+                    </p>
+                  </div>
+                  <span
+                    className={`inline-flex rounded-full px-2 py-1 text-[10px] font-semibold ring-1 ring-inset ${COURSE_STATUS_TONES[course.status]}`}
+                  >
+                    {formatCourseStatus(course.status)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : summary ? (
+            <EmptyState
+              icon={GraduationCap}
+              title="No upcoming or active courses"
+              description="Courses will appear here when they enter the planning or delivery stages."
+              action={
+                <Link to="/courses" className="ocms-btn-secondary">
+                  View course workspace
+                </Link>
+              }
+            />
+          ) : (
+            <EmptyState
+              icon={GraduationCap}
+              title="Course data unavailable"
+              description={summaryError ?? 'Dashboard data could not be loaded.'}
+              action={
+                <button
+                  type="button"
+                  className="ocms-btn-secondary"
+                  onClick={retrySummary}
+                >
+                  Retry
+                </button>
+              }
+            />
+          )}
         </section>
 
         <aside
@@ -279,9 +360,9 @@ export function DashboardPage() {
         </aside>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-4">
         <section
-          className="ocms-card overflow-hidden lg:col-span-2"
+          className="ocms-card overflow-hidden"
           aria-labelledby="nominations-queue"
         >
           <header className="flex flex-wrap items-center justify-between gap-2 border-b border-cream-200 px-5 py-4">
@@ -296,44 +377,78 @@ export function DashboardPage() {
                 Nominations requiring screening or command approval
               </p>
             </div>
-            <Link
-              to="/nominations"
-              className="text-xs font-semibold text-forest-700 transition-colors hover:text-gold-600"
-            >
-              Review queue
-            </Link>
-          </header>
-          <EmptyState
-            compact
-            icon={UserRoundCheck}
-            title="Nominations not connected"
-            description="No nomination data source is connected yet. Live workflow items will appear here for authorised reviewers."
-          />
-        </section>
-
-        <section
-          className="ocms-card overflow-hidden"
-          aria-labelledby="recent-notifications"
-        >
-          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-cream-200 px-5 py-4">
-            <div>
-              <h2
-                id="recent-notifications"
-                className="text-sm font-semibold text-forest-900"
+            {canSeeNominationQueue ? (
+              <Link
+                to="/nominations"
+                className="text-xs font-semibold text-forest-700 transition-colors hover:text-gold-600"
               >
-                Notifications
-              </h2>
-              <p className="mt-0.5 text-xs text-ink-500">
-                Workflow and system alerts
-              </p>
-            </div>
+                Review queue
+              </Link>
+            ) : null}
           </header>
-          <EmptyState
-            compact
-            icon={ClipboardList}
-            title="Alerts not connected"
-            description="Approval requests and system notices will be listed here."
-          />
+          {summaryLoading ? (
+            <p
+              className="px-5 py-8 text-center text-xs text-ink-500"
+              role="status"
+            >
+              Loading nomination queue…
+            </p>
+          ) : summary && !summary.nomination_queue_visible ? (
+            <EmptyState
+              compact
+              icon={UserRoundCheck}
+              title="Queue access restricted"
+              description="Your dashboard role does not include access to the command nomination queue."
+            />
+          ) : summary?.nomination_queue.length ? (
+            <>
+              <ul className="divide-y divide-cream-200">
+                {summary.nomination_queue.map((nomination) => (
+                  <li
+                    key={nomination.id}
+                    className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-forest-900">
+                        {nomination.officer_name} · {nomination.service_number}
+                      </p>
+                      <p className="mt-1 truncate text-[11px] text-ink-500">
+                        {nomination.course_code} · {nomination.course_title}
+                      </p>
+                      <p className="mt-1 text-[10px] text-ink-500">
+                        Updated {formatDateTime(nomination.updated_at)}
+                      </p>
+                    </div>
+                    <span
+                      className={`inline-flex rounded-full px-2 py-1 text-[10px] font-semibold ring-1 ring-inset ${NOMINATION_STATUS_TONES[nomination.status]}`}
+                    >
+                      {NOMINATION_STATUS_LABELS[nomination.status]}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {summary.pending_nominations > summary.nomination_queue.length ? (
+                <p className="border-t border-cream-200 px-5 py-3 text-[11px] text-ink-500">
+                  Showing {summary.nomination_queue.length} of{' '}
+                  {summary.pending_nominations} pending nominations.
+                </p>
+              ) : null}
+            </>
+          ) : summary ? (
+            <EmptyState
+              compact
+              icon={UserRoundCheck}
+              title="No pending nominations"
+              description="Submitted nominations will appear here for screening and approval."
+            />
+          ) : (
+            <EmptyState
+              compact
+              icon={UserRoundCheck}
+              title="Nomination data unavailable"
+              description={summaryError ?? 'Dashboard data could not be loaded.'}
+            />
+          )}
         </section>
       </div>
     </div>

@@ -20,10 +20,10 @@ _view = require_permissions(PermissionCode.DASHBOARD_VIEW)
 @router.get(
     "/summary",
     response_model=DashboardSummary,
-    summary="Read upcoming course and eligible officer counters",
+    summary="Read live command dashboard metrics and workflow summaries",
 )
 async def read_dashboard_summary(
     session: Annotated[AsyncSession, Depends(get_db)],
-    _: Annotated[User, Depends(_view)],
+    current_user: Annotated[User, Depends(_view)],
 ) -> DashboardSummary:
-    return await dashboard_summary(session)
+    return await dashboard_summary(session, actor=current_user)

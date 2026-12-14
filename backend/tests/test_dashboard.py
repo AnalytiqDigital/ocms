@@ -152,6 +152,10 @@ async def test_pt1_18_dashboard_counts_upcoming_courses_and_eligible_officers(
     empty = baseline.json()
     assert empty["as_of"] == date.today().isoformat()
     assert empty["total_officers"] == 0
+    assert empty["active_courses"] >= 1
+    assert empty["pending_nominations"] == 0
+    assert empty["attendance_rate"] is None
+    assert empty["nomination_queue_visible"] is True
     assert empty["eligible_officers"] == 0
     assert empty["eligible_assignments"] == 0
     assert all(
@@ -175,7 +179,7 @@ async def test_pt1_18_dashboard_counts_upcoming_courses_and_eligible_officers(
         stored = await session.get(Course, uuid.UUID(course["id"]))
         assert stored is not None
         stored.nomination_open_date = today - timedelta(days=20)
-        stored.nomination_close_date = today - timedelta(days=1)
+        stored.nomination_close_date = today + timedelta(days=5)
         stored.start_date = start
         stored.end_date = start + timedelta(days=90)
         await session.commit()
@@ -193,12 +197,25 @@ async def test_pt1_18_dashboard_counts_upcoming_courses_and_eligible_officers(
     assert {
         item["category"] for item in assessed.json()["items"]
     } == {"eligible"}
+    nomination = await client.post(
+        "/api/v1/nominations",
+        json={
+            "course_id": course["id"],
+            "officer_id": first["id"],
+            "justification": "Selected for the next command readiness cycle.",
+            "submit": True,
+        },
+    )
+    assert nomination.status_code == 201, nomination.text
 
     summary = await client.get("/api/v1/dashboard/summary")
     assert summary.status_code == 200, summary.text
     body = summary.json()
     assert body["as_of"] == date.today().isoformat()
     assert body["total_officers"] == 2
+    assert body["pending_nominations"] == 1
+    assert body["nomination_queue"][0]["service_number"] == "N/DASH-001"
+    assert len(body["course_pipeline"]) <= 5
     assert body["window_days"] == 30
     assert body["window_end"] == (today + timedelta(days=30)).isoformat()
     assert body["upcoming_courses"] == baseline_courses + 1
