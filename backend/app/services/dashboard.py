@@ -31,6 +31,13 @@ async def dashboard_summary(
 ) -> DashboardSummary:
     as_of = today or local_today()
     window_end = as_of + timedelta(days=UPCOMING_WINDOW_DAYS)
+    total_officers = (
+        await session.scalar(
+            select(func.count())
+            .select_from(Officer)
+            .where(Officer.deleted_at.is_(None))
+        )
+    ) or 0
     courses = list(
         (
             await session.scalars(
@@ -50,6 +57,7 @@ async def dashboard_summary(
             as_of=as_of,
             window_end=window_end,
             window_days=UPCOMING_WINDOW_DAYS,
+            total_officers=total_officers,
             upcoming_courses=0,
             eligible_officers=0,
             eligible_assignments=0,
@@ -101,6 +109,7 @@ async def dashboard_summary(
         as_of=as_of,
         window_end=window_end,
         window_days=UPCOMING_WINDOW_DAYS,
+        total_officers=total_officers,
         upcoming_courses=len(courses),
         eligible_officers=distinct_officers,
         eligible_assignments=sum(per_course.values()),

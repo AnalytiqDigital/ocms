@@ -21,6 +21,7 @@ class DashboardSummary(BaseModel):
     as_of: date
     window_end: date
     window_days: int
+    total_officers: int
     upcoming_courses: int
     eligible_officers: int
     eligible_assignments: int

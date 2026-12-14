@@ -143,36 +143,52 @@ export function DashboardPage() {
           </p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {METRIC_SLOTS.map(({ label, description, icon: Icon }) => (
-            <article key={label} className="ocms-card p-5">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-xs font-medium text-ink-600">{label}</p>
-                  <p
-                    className="mt-2 font-display text-4xl font-semibold leading-none text-forest-900/30"
-                    aria-label={`${label}: no data available`}
-                  >
-                    —
-                  </p>
-                  <p className="mt-2 text-[11px] leading-4 text-ink-500">
-                    {description}
-                  </p>
+          {METRIC_SLOTS.map(({ label, description, icon: Icon }) => {
+            const value =
+              label === 'Total Officers' && summary
+                ? summary.total_officers
+                : null
+            return (
+              <article key={label} className="ocms-card p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-medium text-ink-600">{label}</p>
+                    <p
+                      className={`mt-2 font-display text-4xl font-semibold leading-none ${
+                        value === null
+                          ? 'text-forest-900/30'
+                          : 'text-forest-900'
+                      }`}
+                      aria-label={
+                        value === null
+                          ? `${label}: no data available`
+                          : `${label}: ${value}`
+                      }
+                    >
+                      {value ?? '—'}
+                    </p>
+                    <p className="mt-2 text-[11px] leading-4 text-ink-500">
+                      {description}
+                    </p>
+                  </div>
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-forest-800 text-gold-400">
+                    <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+                  </div>
                 </div>
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-forest-800 text-gold-400">
-                  <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+                <div className="mt-4 border-t border-cream-200 pt-3">
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-500">
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        value === null ? 'bg-military-400' : 'bg-emerald-500'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    {value === null ? 'Awaiting data source' : 'Live database'}
+                  </span>
                 </div>
-              </div>
-              <div className="mt-4 border-t border-cream-200 pt-3">
-                <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-500">
-                  <span
-                    className="h-1.5 w-1.5 rounded-full bg-military-400"
-                    aria-hidden="true"
-                  />
-                  Awaiting data source
-                </span>
-              </div>
-            </article>
-          ))}
+              </article>
+            )
+          })}
         </div>
       </section>
 

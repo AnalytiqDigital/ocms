@@ -151,6 +151,7 @@ async def test_pt1_18_dashboard_counts_upcoming_courses_and_eligible_officers(
     assert baseline.status_code == 200, baseline.text
     empty = baseline.json()
     assert empty["as_of"] == date.today().isoformat()
+    assert empty["total_officers"] == 0
     assert empty["eligible_officers"] == 0
     assert empty["eligible_assignments"] == 0
     assert all(
@@ -197,6 +198,7 @@ async def test_pt1_18_dashboard_counts_upcoming_courses_and_eligible_officers(
     assert summary.status_code == 200, summary.text
     body = summary.json()
     assert body["as_of"] == date.today().isoformat()
+    assert body["total_officers"] == 2
     assert body["window_days"] == 30
     assert body["window_end"] == (today + timedelta(days=30)).isoformat()
     assert body["upcoming_courses"] == baseline_courses + 1
@@ -217,6 +219,7 @@ async def test_pt1_18_dashboard_counts_upcoming_courses_and_eligible_officers(
     archived = await client.delete(f"/api/v1/officers/{first['id']}")
     assert archived.status_code == 204, archived.text
     after_archive = (await client.get("/api/v1/dashboard/summary")).json()
+    assert after_archive["total_officers"] == 2
     assert after_archive["eligible_officers"] == 1
     assert after_archive["eligible_assignments"] == 1
 
