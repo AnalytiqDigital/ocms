@@ -29,6 +29,7 @@ const OFFICER_PAGE_SIZE = 25
 
 interface NewNominationDialogProps {
   initialCourseId?: string
+  initialOfficerId?: string
   onClose: () => void
   onCreated: (detail: NominationDetail) => void
 }
@@ -46,6 +47,7 @@ function errorMessage(error: unknown, fallback: string): string {
 
 export function NewNominationDialog({
   initialCourseId = '',
+  initialOfficerId = '',
   onClose,
   onCreated,
 }: NewNominationDialogProps) {
@@ -61,7 +63,8 @@ export function NewNominationDialog({
   const [officersPage, setOfficersPage] = useState(1)
   const [officersPages, setOfficersPages] = useState(0)
   const [officersTotal, setOfficersTotal] = useState(0)
-  const [officerId, setOfficerId] = useState('')
+  const [officerId, setOfficerId] = useState(initialOfficerId)
+  const previousCourseId = useRef(courseId)
 
   const [search, setSearch] = useState('')
   const [justification, setJustification] = useState('')
@@ -112,7 +115,10 @@ export function NewNominationDialog({
   }, [initialCourseId])
 
   useEffect(() => {
-    setOfficerId('')
+    if (previousCourseId.current !== courseId) {
+      setOfficerId('')
+      previousCourseId.current = courseId
+    }
   }, [courseId])
 
   useEffect(() => {
@@ -133,7 +139,7 @@ export function NewNominationDialog({
         : undefined
     if (!refresh) {
       const request = nominationsApi
-        .refreshEligibleOfficers(courseId)
+        .refreshEligibleOfficers(courseId, controller.signal)
         .then(() => undefined)
       refresh = request
       eligibilityRefresh.current = { courseId, promise: request }

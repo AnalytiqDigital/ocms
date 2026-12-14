@@ -20,6 +20,7 @@ import {
 
 import { EmptyState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
+import { EligibleNominationCandidates } from '@/components/nominations/EligibleNominationCandidates'
 import { NewNominationDialog } from '@/components/nominations/NewNominationDialog'
 import { NominationBoard } from '@/components/nominations/NominationBoard'
 import { NominationDetailDialog } from '@/components/nominations/NominationDetailDialog'
@@ -68,7 +69,10 @@ export function NominationsPage() {
   const [refreshToken, setRefreshToken] = useState(0)
 
   const [detailId, setDetailId] = useState<string | null>(null)
-  const [newOpen, setNewOpen] = useState(false)
+  const [newNomination, setNewNomination] = useState<{
+    courseId: string
+    officerId?: string
+  } | null>(null)
   const [overrideOpen, setOverrideOpen] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -246,7 +250,7 @@ export function NominationsPage() {
   }
 
   function handleCreated() {
-    setNewOpen(false)
+    setNewNomination(null)
     setNotice('Nomination created and added to the workflow board.')
     setRefreshToken((token) => token + 1)
   }
@@ -266,7 +270,7 @@ export function NominationsPage() {
       <PageHeader
         eyebrow="Training operations"
         title="Nominations"
-        description="Nominate eligible officers, track every review step, and let approving authorities record auditable decisions. Approval automatically creates the course assignment."
+        description="Review live course-eligible officers, nominate candidates, track every workflow step, and let approving authorities record auditable decisions. Approval automatically creates the course assignment."
         actions={
           canCreate || canOverride ? (
             <div className="flex flex-wrap gap-2">
@@ -283,7 +287,7 @@ export function NominationsPage() {
               {canCreate ? (
                 <button
                   type="button"
-                  onClick={() => setNewOpen(true)}
+                  onClick={() => setNewNomination({ courseId })}
                   className="ocms-btn-primary"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
@@ -381,6 +385,16 @@ export function NominationsPage() {
           ) : null}
         </div>
       </section>
+
+      {canCreate ? (
+        <EligibleNominationCandidates
+          course={courses.find((course) => course.id === courseId) ?? null}
+          refreshToken={refreshToken}
+          onNominate={(selectedCourseId, officerId) =>
+            setNewNomination({ courseId: selectedCourseId, officerId })
+          }
+        />
+      ) : null}
 
       <div
         role="tablist"
@@ -506,7 +520,7 @@ export function NominationsPage() {
               canCreate ? (
                 <button
                   type="button"
-                  onClick={() => setNewOpen(true)}
+                  onClick={() => setNewNomination({ courseId })}
                   className="ocms-btn-primary"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
@@ -562,10 +576,11 @@ export function NominationsPage() {
         )}
       </section>
 
-      {newOpen ? (
+      {newNomination ? (
         <NewNominationDialog
-          initialCourseId={courseId}
-          onClose={() => setNewOpen(false)}
+          initialCourseId={newNomination.courseId}
+          initialOfficerId={newNomination.officerId}
+          onClose={() => setNewNomination(null)}
           onCreated={handleCreated}
         />
       ) : null}

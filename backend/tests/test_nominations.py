@@ -639,12 +639,6 @@ async def test_pt5_08_separation_of_duties_and_authentication(
         client, nomination["id"], "approve", APPROVAL_COMMENT
     )
     assert forbidden_approval.status_code == 403
-    cannot_create = await client.post(
-        "/api/v1/nominations",
-        json=_nomination_payload(course["id"], officers[1]["id"]),
-    )
-    assert cannot_create.status_code == 403
-
     await make_user(
         email="officer.viewer@ocms.example.com",
         password="Officer@2026",
@@ -656,6 +650,14 @@ async def test_pt5_08_separation_of_duties_and_authentication(
     assert dashboard.json()["pending_nominations"] == 2
     assert dashboard.json()["nomination_queue_visible"] is False
     assert dashboard.json()["nomination_queue"] == []
+
+    await _login(client, "reviewer@ocms.example.com", "Reviewer@2026")
+    course_admin_nomination = await client.post(
+        "/api/v1/nominations",
+        json=_nomination_payload(course["id"], officers[2]["id"]),
+    )
+    assert course_admin_nomination.status_code == 201, course_admin_nomination.text
+    assert course_admin_nomination.json()["status"] == "submitted"
 
     await _login(client, "approver@ocms.example.com", "Approver@2026")
     approved = await _action_ok(

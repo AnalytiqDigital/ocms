@@ -291,11 +291,12 @@ export const nominationsApi = {
   },
   refreshEligibleOfficers(
     courseId: string,
+    signal?: AbortSignal,
   ): Promise<CourseEligibilityResults> {
     const params = new URLSearchParams({ course_id: courseId })
     return apiRequest<CourseEligibilityResults>(
       `/nominations/eligible-officers/refresh?${params.toString()}`,
-      { method: 'POST' },
+      { method: 'POST', signal },
     )
   },
   create(payload: NominationCreateInput): Promise<NominationDetail> {
