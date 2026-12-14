@@ -122,6 +122,10 @@ Re-running it is safe: existing rows are updated, and the Super Admin is only
 created once. Omit `--password` and set `SEED_SUPER_ADMIN_PASSWORD` instead if you
 would rather keep it out of shell history.
 
+After changing built-in role permissions in code, rerun this seed against the
+deployed database so existing system roles receive the updated permissions.
+Existing administrator accounts and passwords are not changed.
+
 Close this PowerShell window when you are done, so a later `uvicorn` run cannot
 accidentally point at the cloud database.
 
@@ -142,6 +146,31 @@ An exact migration needs an export from the database currently used by localhost
 and a confirmed cloud database target. If the cloud database already contains
 seeded rows, do not restore a full dump over it; first plan a mapping-aware
 import and verify related IDs and row counts.
+
+### Synthetic demo officers and course history
+
+To showcase officer profiles, previous course history, and nomination and
+attendance workflows without importing or editing real officer records, use the
+demo loader from the `backend` folder while `DATABASE_URL` still points to Neon:
+
+```powershell
+.venv\Scripts\python.exe -m scripts.seed_demo_history --actor-email "admin@ocms.lan"
+```
+
+The default is a dry run. Review its plan before explicitly applying it:
+
+```powershell
+.venv\Scripts\python.exe -m scripts.seed_demo_history `
+  --actor-email "admin@ocms.lan" --apply --confirm-production
+```
+
+The loader creates four clearly synthetic `DEMO-OCMS-*` officers, prior course
+history, and submitted, approved, rejected, and completed nomination scenarios.
+It requires an active Super Admin and refuses writes unless the database host is
+Neon. It uses one transaction and will not alter existing officers. Re-running
+after a complete load is a no-op; if it finds an incomplete or conflicting demo
+set, it stops without writing. Find the examples by service number in Officers,
+then open each profile's course history.
 
 ---
 

@@ -7,6 +7,7 @@ from app.core.permissions import (
     ALL_PERMISSIONS,
     PERMISSION_CATALOG,
     ROLE_DEFINITIONS,
+    PermissionCode,
     RoleCode,
 )
 from app.db.seed import seed_database
@@ -51,6 +52,20 @@ async def test_super_admin_receives_every_permission(
 
     assert admin.password_hash != TEST_ADMIN_PASSWORD
     assert admin.password_hash.startswith("$argon2")
+
+
+async def test_course_admin_can_create_nominations(
+    seeded_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with seeded_factory() as session:
+        role = await session.scalar(
+            select(Role).where(Role.code == RoleCode.COURSE_ADMIN.value)
+        )
+
+    assert role is not None
+    assert PermissionCode.NOMINATIONS_CREATE.value in {
+        permission.code for permission in role.permissions
+    }
 
 
 async def test_seed_is_idempotent(

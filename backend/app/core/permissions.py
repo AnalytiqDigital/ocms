@@ -311,6 +311,7 @@ ROLE_DEFINITIONS: dict[RoleCode, RoleDefinition] = {
                 PermissionCode.ELIGIBILITY_MANAGE,
                 PermissionCode.ELIGIBILITY_APPROVE,
                 PermissionCode.NOMINATIONS_READ,
+                PermissionCode.NOMINATIONS_CREATE,
                 PermissionCode.NOMINATIONS_REVIEW,
                 PermissionCode.ASSIGNMENTS_READ,
                 PermissionCode.ASSIGNMENTS_MANAGE,
