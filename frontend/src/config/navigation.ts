@@ -79,20 +79,20 @@ export const NAV_SECTIONS: NavSection[] = [
           'Officers overdue for the mandatory course required by their rank cohort.',
       },
       {
-        label: 'Nominations',
+        label: 'Nominations & Approvals',
         to: '/nominations',
         icon: UserRoundCheck,
         permission: 'nominations:read',
         description:
-          'Unit nominations, screening decisions, and approval workflow.',
+          'Course-eligible officers, bulk nominations, and auditable approval workflow.',
       },
       {
-        label: 'Course Assignments',
+        label: 'Assignments & Rosters',
         to: '/course-assignments',
         icon: CalendarCheck2,
         permission: 'assignments:read',
         description:
-          'Allocation of approved officers to course serials and syndicates.',
+          'Course rosters created when nominations are approved, including assignment status and attendance readiness.',
       },
       {
         label: 'Attendance',

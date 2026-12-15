@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
   BadgeCheck,
@@ -79,6 +79,8 @@ export function NominationsPage() {
   const canCreate = user?.permissions.includes('nominations:create') ?? false
   const canOverride =
     user?.permissions.includes('nominations:approve') ?? false
+  const canReadAssignments =
+    user?.permissions.includes('assignments:read') ?? false
 
   const updateParams = useCallback(
     (patch: Record<string, string | null>, keepPage = false) => {
@@ -269,11 +271,20 @@ export function NominationsPage() {
     <div className="space-y-5">
       <PageHeader
         eyebrow="Training operations"
-        title="Nominations"
-        description="Review live course-eligible officers, nominate candidates, track every workflow step, and let approving authorities record auditable decisions. Approval automatically creates the course assignment."
+        title="Nominations & Approvals"
+        description="Review live course-eligible officers, nominate candidates individually or in bulk, track every workflow step, and let approving authorities record auditable decisions. Approval automatically creates the course assignment."
         actions={
-          canCreate || canOverride ? (
+          canCreate || canOverride || canReadAssignments ? (
             <div className="flex flex-wrap gap-2">
+              {canReadAssignments ? (
+                <Link
+                  to="/course-assignments"
+                  className="ocms-btn-secondary"
+                >
+                  <UsersRound className="h-4 w-4" aria-hidden="true" />
+                  Assignments & rosters
+                </Link>
+              ) : null}
               {canOverride ? (
                 <button
                   type="button"
@@ -392,6 +403,9 @@ export function NominationsPage() {
           refreshToken={refreshToken}
           onNominate={(selectedCourseId, officerId) =>
             setNewNomination({ courseId: selectedCourseId, officerId })
+          }
+          onBulkCompleted={() =>
+            setRefreshToken((token) => token + 1)
           }
         />
       ) : null}

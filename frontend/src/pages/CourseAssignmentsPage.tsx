@@ -369,11 +369,11 @@ export function CourseAssignmentsPage() {
           <EmptyState
             icon={CalendarCheck2}
             title="No course assignments yet"
-            description="Approve a nomination from the workflow board and the officer is placed on this roster automatically."
+            description="Course assignments are the approved officer rosters for each course. Review and approve a nomination first; approval creates the assignment and adds the officer to this roster automatically."
             action={
               <Link to="/nominations" className="ocms-btn-primary">
                 <ClipboardList className="h-4 w-4" aria-hidden="true" />
-                Open nominations
+                Open nominations & approvals
               </Link>
             }
           />

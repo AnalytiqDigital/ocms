@@ -8,6 +8,7 @@ import {
   XCircle,
 } from 'lucide-react'
 
+import { EligibilityCategoryBadge } from '@/components/eligibility/EligibilityCategoryBadge'
 import { Modal } from '@/components/Modal'
 import { ApiError } from '@/lib/api'
 import { formatServiceDate } from '@/lib/format'
@@ -25,12 +26,18 @@ import type {
   CareerGapRow,
   GapCourseOption,
 } from '@/types/gaps'
+import type { CourseEligibilityEvaluation } from '@/types/eligibility'
 
 interface BulkNominationDialogProps {
-  rows: CareerGapRow[]
+  rows?: CareerGapRow[]
+  eligibleOfficers?: CourseEligibilityEvaluation[]
+  initialCourseId?: string
+  submitImmediately?: boolean
   onClose: () => void
   onCompleted: () => void
 }
+
+const EMPTY_GAP_ROWS: CareerGapRow[] = []
 
 function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError'
@@ -63,12 +70,21 @@ function preferredCourseId(rows: CareerGapRow[]): string {
 
 export function BulkNominationDialog({
   rows,
+  eligibleOfficers,
+  initialCourseId,
+  submitImmediately = false,
   onClose,
   onCompleted,
 }: BulkNominationDialogProps) {
+  const gapRows = rows ?? EMPTY_GAP_ROWS
   const selection = useMemo(
-    () => prepareBulkSelection(rows.map((row) => row.officer.id)),
-    [rows],
+    () =>
+      prepareBulkSelection(
+        eligibleOfficers
+          ? eligibleOfficers.map((evaluation) => evaluation.officer.id)
+          : gapRows.map((row) => row.officer.id),
+      ),
+    [eligibleOfficers, gapRows],
   )
 
   const [courses, setCourses] = useState<GapCourseOption[]>([])
@@ -76,7 +92,7 @@ export function BulkNominationDialog({
   const [coursesError, setCoursesError] = useState<string | null>(null)
   const [courseId, setCourseId] = useState('')
   const [justification, setJustification] = useState('')
-  const [submit, setSubmit] = useState(false)
+  const [submit, setSubmit] = useState(submitImmediately)
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const [result, setResult] = useState<BulkNominationResponse | null>(null)
@@ -90,7 +106,7 @@ export function BulkNominationDialog({
       .then((response) => {
         const open = response.items.filter((course) => course.nomination_open)
         setCourses(open)
-        const preferred = preferredCourseId(rows)
+        const preferred = initialCourseId || preferredCourseId(gapRows)
         setCourseId(open.some((course) => course.id === preferred) ? preferred : '')
       })
       .catch((requestError: unknown) => {
@@ -108,7 +124,7 @@ export function BulkNominationDialog({
         }
       })
     return () => controller.abort()
-  }, [rows])
+  }, [gapRows, initialCourseId])
 
   const cleanedJustification = normalizeJustification(justification)
   const selectedCourse = courses.find((course) => course.id === courseId) ?? null
@@ -158,7 +174,7 @@ export function BulkNominationDialog({
             ? 'Officers added to the nomination pool'
             : 'Bulk nomination completed with exceptions'
         }
-        eyebrow="Career gap analysis"
+        eyebrow="Bulk nomination"
         description={`${result.course.code} — ${result.course.title}`}
         width="lg"
         onClose={onCompleted}
@@ -233,8 +249,12 @@ export function BulkNominationDialog({
 
   return (
     <Modal
-      title="Add overdue officers to a nomination pool"
-      eyebrow="Career gap analysis"
+      title={
+        eligibleOfficers
+          ? 'Bulk nominate eligible officers'
+          : 'Add overdue officers to a nomination pool'
+      }
+      eyebrow="Bulk nomination"
       description="Each selected officer is re-screened by the server; rejected officers are reported without stopping the batch."
       width="lg"
       onClose={onClose}
@@ -280,24 +300,42 @@ export function BulkNominationDialog({
         <div>
           <p className="ocms-label">Selected officers ({selection.officerIds.length})</p>
           <ul className="mt-1 max-h-40 space-y-1 overflow-y-auto rounded-lg border border-cream-200 bg-cream-50/40 p-2">
-            {rows.map((row) => (
-              <li
-                key={`${row.officer.id}-${row.course.id}`}
-                className="flex items-center justify-between gap-2 rounded-md bg-white px-2.5 py-1.5"
-              >
-                <span className="min-w-0 text-[11px] leading-4">
-                  <span className="font-semibold text-forest-900">
-                    {row.officer.rank.abbreviation} {row.officer.full_name}
-                  </span>
-                  <span className="block text-ink-500">
-                    {row.officer.service_number} · missed {row.course.code}
-                  </span>
-                </span>
-                <span className="shrink-0 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-700 ring-1 ring-red-200">
-                  {row.months_overdue} mo overdue
-                </span>
-              </li>
-            ))}
+            {eligibleOfficers
+              ? eligibleOfficers.map((evaluation) => (
+                  <li
+                    key={evaluation.officer.id}
+                    className="flex items-center justify-between gap-2 rounded-md bg-white px-2.5 py-1.5"
+                  >
+                    <span className="min-w-0 text-[11px] leading-4">
+                      <span className="font-semibold text-forest-900">
+                        {evaluation.officer.rank.abbreviation}{' '}
+                        {evaluation.officer.full_name}
+                      </span>
+                      <span className="block text-ink-500">
+                        {evaluation.officer.service_number}
+                      </span>
+                    </span>
+                    <EligibilityCategoryBadge category={evaluation.category} />
+                  </li>
+                ))
+              : gapRows.map((row) => (
+                  <li
+                    key={`${row.officer.id}-${row.course.id}`}
+                    className="flex items-center justify-between gap-2 rounded-md bg-white px-2.5 py-1.5"
+                  >
+                    <span className="min-w-0 text-[11px] leading-4">
+                      <span className="font-semibold text-forest-900">
+                        {row.officer.rank.abbreviation} {row.officer.full_name}
+                      </span>
+                      <span className="block text-ink-500">
+                        {row.officer.service_number} · missed {row.course.code}
+                      </span>
+                    </span>
+                    <span className="shrink-0 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-700 ring-1 ring-red-200">
+                      {row.months_overdue} mo overdue
+                    </span>
+                  </li>
+                ))}
           </ul>
           <p className="mt-1 text-[11px] text-ink-500">
             Up to {MAX_BULK_OFFICERS} officers per batch.

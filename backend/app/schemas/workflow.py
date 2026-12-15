@@ -180,6 +180,7 @@ class NominationListResponse(BaseModel):
 
 class EligibleOfficerListResponse(BaseModel):
     course: CourseBrief
+    nomination_open: bool
     items: list[CourseEligibilityEvaluationRead]
     total: int
     page: int

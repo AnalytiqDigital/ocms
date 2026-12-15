@@ -15,8 +15,8 @@ describe('navigation model', () => {
       'Courses',
       'Course Eligibility',
       'Gap Analysis',
-      'Nominations',
-      'Course Assignments',
+      'Nominations & Approvals',
+      'Assignments & Rosters',
       'Attendance',
       'Feedback',
       'Reports',
@@ -56,9 +56,9 @@ describe('navigation model', () => {
 
   it('resolves the active item from a pathname', () => {
     expect(findNavItem('/')?.label).toBe('Dashboard')
-    expect(findNavItem('/nominations')?.label).toBe('Nominations')
+    expect(findNavItem('/nominations')?.label).toBe('Nominations & Approvals')
     expect(findNavItem('/course-assignments/123')?.label).toBe(
-      'Course Assignments',
+      'Assignments & Rosters',
     )
     expect(findNavItem('/unknown')).toBeUndefined()
   })

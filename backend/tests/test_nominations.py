@@ -297,6 +297,7 @@ async def test_nomination_picker_refreshes_missing_eligibility_assessments(
     )
     assert before_refresh.status_code == 200, before_refresh.text
     assert before_refresh.json()["total"] == 0
+    assert before_refresh.json()["nomination_open"] is True
 
     refreshed = await client.post(
         "/api/v1/nominations/eligible-officers/refresh",
@@ -311,9 +312,25 @@ async def test_nomination_picker_refreshes_missing_eligibility_assessments(
         params={"course_id": course["id"]},
     )
     assert eligible.status_code == 200, eligible.text
+    assert eligible.json()["nomination_open"] is True
     assert [item["officer"]["id"] for item in eligible.json()["items"]] == [
         officer["id"]
     ]
+
+    async with seeded_factory() as session:
+        stored_course = await session.scalar(
+            select(Course).where(Course.code == course["code"])
+        )
+        assert stored_course is not None
+        stored_course.nomination_close_date = local_today() - timedelta(days=1)
+        await session.commit()
+
+    closed_window = await client.get(
+        "/api/v1/nominations/eligible-officers",
+        params={"course_id": course["id"]},
+    )
+    assert closed_window.status_code == 200, closed_window.text
+    assert closed_window.json()["nomination_open"] is False
 
 
 async def test_pt5_01_eligible_list_submission_and_audit(

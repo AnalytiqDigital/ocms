@@ -88,6 +88,7 @@ export interface NominationListResponse {
 
 export interface EligibleOfficerListResponse {
   course: CourseBrief
+  nomination_open: boolean
   items: CourseEligibilityEvaluation[]
   total: number
   page: number

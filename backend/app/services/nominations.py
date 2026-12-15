@@ -235,6 +235,20 @@ async def _load_officer(session: AsyncSession, officer_id: uuid.UUID) -> Officer
     return officer
 
 
+def nomination_window_is_open(course: Course, *, today: date) -> bool:
+    return (
+        course.status in NOMINATION_OPEN_COURSE_STATUSES
+        and (
+            course.nomination_open_date is None
+            or today >= course.nomination_open_date
+        )
+        and (
+            course.nomination_close_date is None
+            or today <= course.nomination_close_date
+        )
+    )
+
+
 def _ensure_course_open(course: Course, *, today: date) -> None:
     if course.status == "archived":
         raise NominationValidationError(
@@ -245,6 +259,8 @@ def _ensure_course_open(course: Course, *, today: date) -> None:
             "Nominations are only accepted for published, upcoming, or open "
             f"courses; this course is {course.status.replace('_', ' ')}."
         )
+    if nomination_window_is_open(course, today=today):
+        return
     if (
         course.nomination_open_date is not None
         and today < course.nomination_open_date
@@ -1014,6 +1030,7 @@ async def list_eligible_officers(
 
     return EligibleOfficerListResponse(
         course=CourseBrief.model_validate(course),
+        nomination_open=nomination_window_is_open(course, today=local_today()),
         items=[evaluation_read(row) for row in rows],
         total=total,
         page=page,

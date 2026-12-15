@@ -57,6 +57,7 @@ from app.services.nominations import (
     NOMINATION_OPEN_COURSE_STATUSES,
     NominationError,
     create_nomination,
+    nomination_window_is_open,
 )
 from app.services.officers import OfficerNotFound
 
@@ -464,16 +465,6 @@ async def replace_progression_rules(
     return await list_progression_rules(session)
 
 
-def _nomination_open(course: Course, today: date) -> bool:
-    if course.status not in NOMINATION_OPEN_COURSE_STATUSES:
-        return False
-    if course.nomination_open_date is not None and today < course.nomination_open_date:
-        return False
-    if course.nomination_close_date is not None and today > course.nomination_close_date:
-        return False
-    return True
-
-
 async def list_gap_courses(
     session: AsyncSession, *, scope: str = "nomination"
 ) -> list[GapCourseOption]:
@@ -495,7 +486,7 @@ async def list_gap_courses(
             nomination_open_date=course.nomination_open_date,
             nomination_close_date=course.nomination_close_date,
             slots=course.slots,
-            nomination_open=_nomination_open(course, today),
+            nomination_open=nomination_window_is_open(course, today=today),
         )
         for course in courses
     ]
@@ -596,7 +587,7 @@ async def bulk_nominate(
             target_entity=f"Course · {course_ref.code} · {course_ref.title}",
             description=(
                 f"{actor.full_name} added {nominated} officer(s) to {course_ref.code} "
-                f"from the career-gap analysis"
+                "from the bulk nomination workspace"
                 f"{' and submitted them for review' if payload.submit else ''}."
             ),
         )
