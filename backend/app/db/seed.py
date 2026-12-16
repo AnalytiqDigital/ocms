@@ -23,6 +23,7 @@ from app.db.progression_seed import seed_progression_rules
 from app.db.reference import seed_reference_data
 from app.db.session import SessionLocal, engine
 from app.models.rbac import Permission, Role
+from app.models.settings import SystemSettings
 from app.models.user import User
 
 
@@ -115,6 +116,14 @@ async def seed_database(
         )
         admin.roles = [roles_by_code[RoleCode.SUPER_ADMIN.value]]
         session.add(admin)
+
+    if await session.get(SystemSettings, 1) is None:
+        session.add(
+            SystemSettings(
+                id=1,
+                feedback_link_expire_hours=settings.feedback_link_expire_hours,
+            )
+        )
 
     await session.commit()
     return SeedSummary(

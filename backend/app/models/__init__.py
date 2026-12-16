@@ -52,6 +52,7 @@ from app.models.personnel import (
 )
 from app.models.progression import CareerProgressionRule
 from app.models.rbac import Role, role_permissions, user_roles
+from app.models.settings import SystemSettings
 from app.models.user import User
 from app.models.workflow import (
     ACTIVE_NOMINATION_STATUSES,
@@ -113,6 +114,7 @@ __all__ = [
     "Rank",
     "RankHistory",
     "Role",
+    "SystemSettings",
     "Unit",
     "User",
     "course_eligible_corps",

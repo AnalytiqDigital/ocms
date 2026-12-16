@@ -59,56 +59,10 @@ from app.schemas.assessment import (
 from app.schemas.courses import CourseBrief
 from app.schemas.personnel import OfficerSummary
 from app.services.courses import CourseNotFound
+from app.services.system_settings import get_feedback_defaults
+from app.services.system_settings import get_feedback_defaults
 
 settings = get_settings()
-
-DEFAULT_FEEDBACK_QUESTIONS: tuple[dict[str, object], ...] = (
-    {
-        "id": "content_relevance",
-        "prompt": "The course content was relevant to my current duties.",
-        "type": "rating",
-        "required": True,
-        "scale_min": 1,
-        "scale_max": 5,
-        "options": [],
-    },
-    {
-        "id": "instruction_quality",
-        "prompt": "Instructors communicated the material clearly and effectively.",
-        "type": "rating",
-        "required": True,
-        "scale_min": 1,
-        "scale_max": 5,
-        "options": [],
-    },
-    {
-        "id": "facilities",
-        "prompt": "How would you rate the training facilities and logistics?",
-        "type": "choice",
-        "required": True,
-        "scale_min": 1,
-        "scale_max": 5,
-        "options": ["Excellent", "Good", "Fair", "Poor"],
-    },
-    {
-        "id": "most_valuable",
-        "prompt": "Which part of the course will you apply first in your unit?",
-        "type": "text",
-        "required": True,
-        "scale_min": 1,
-        "scale_max": 5,
-        "options": [],
-    },
-    {
-        "id": "improvements",
-        "prompt": "What should the school improve before the next iteration?",
-        "type": "text",
-        "required": False,
-        "scale_min": 1,
-        "scale_max": 5,
-        "options": [],
-    },
-)
 
 GRADABLE_COMPLETION_STATUSES = frozenset({"completed", "incomplete"})
 COMPLETED_GRADES = frozenset({"distinction", "merit", "pass"})
@@ -462,16 +416,16 @@ async def _ensure_active_template(
             FeedbackQuestionnaireTemplate.course_id == course.id
         )
     )
+    feedback_settings = await get_feedback_defaults(session)
     template = FeedbackQuestionnaireTemplate(
         course_id=course.id,
         created_by_id=actor.id if actor is not None else None,
         version=(highest or 0) + 1,
         title=f"Course feedback - {course.code}",
         instructions=(
-            "Your responses are reviewed by the course administrator before "
-            "they are published. Please answer honestly."
+            feedback_settings.instructions
         ),
-        questions=[dict(question) for question in DEFAULT_FEEDBACK_QUESTIONS],
+        questions=[dict(question) for question in feedback_settings.questions],
         status="active",
         published_at=now,
     )
@@ -504,6 +458,7 @@ async def _issue_feedback_request(
     course = attendance.course or await session.get(Course, attendance.course_id)
     assert course is not None
     template = await _ensure_active_template(session, course, actor=actor, now=now)
+    feedback_settings = await get_feedback_defaults(session)
 
     request = attendance.feedback_request
     if request is None:
@@ -514,7 +469,7 @@ async def _issue_feedback_request(
             template_id=template.id,
             token=uuid.uuid4(),
             status=PENDING,
-            expires_at=now + timedelta(seconds=settings.feedback_link_expire_seconds),
+            expires_at=now + timedelta(hours=feedback_settings.link_expire_hours),
         )
         session.add(request)
         await session.flush()
@@ -528,9 +483,7 @@ async def _issue_feedback_request(
     expires_at = _as_aware(request.expires_at)
     if force_new_token or request.status == REVOKED or expires_at is None or expires_at <= now:
         request.token = uuid.uuid4()
-        request.expires_at = now + timedelta(
-            seconds=settings.feedback_link_expire_seconds
-        )
+        request.expires_at = now + timedelta(hours=feedback_settings.link_expire_hours)
         request.status = PENDING
         request.used_at = None
         await session.flush()

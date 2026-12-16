@@ -26,6 +26,7 @@ const ACTION_LABELS: Record<string, string> = {
   'user.updated': 'User updated',
   'user.deactivated': 'User deactivated',
   'user.password_reset': 'Password reset',
+  'settings.updated': 'Settings updated',
 }
 
 const ACTION_TONES: Record<string, string> = {

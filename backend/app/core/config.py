@@ -2,7 +2,7 @@ import re
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import EmailStr, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
@@ -63,6 +63,18 @@ class Settings(BaseSettings):
     business_timezone: str = "Africa/Lagos"
     feedback_link_expire_hours: int = Field(default=168, ge=1, le=720)
 
+    # SMTP is deployment-managed. These values are never exposed by the API;
+    # the Settings workspace reports configuration status and can send a test.
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_from_email: EmailStr | None = None
+    smtp_from_name: str = "OCMS"
+    smtp_use_tls: bool = True
+    smtp_use_ssl: bool = False
+    smtp_timeout_seconds: int = Field(default=15, ge=1, le=60)
+
     # Read-through cache for eligibility screening results. ``auto`` prefers
     # Redis and quietly degrades to a process-local store when Redis is down;
     # ``memory`` and ``disabled`` exist for tests and single-process runs.
@@ -98,6 +110,28 @@ class Settings(BaseSettings):
     seed_super_admin_first_name: str = "System"
     seed_super_admin_last_name: str = "Administrator"
     seed_super_admin_rank: str = "Colonel"
+
+    @model_validator(mode="after")
+    def validate_smtp_transport(self) -> "Settings":
+        if self.smtp_use_tls and self.smtp_use_ssl:
+            raise ValueError("SMTP_USE_TLS and SMTP_USE_SSL cannot both be enabled.")
+        return self
+
+    @field_validator(
+        "smtp_host", "smtp_username", "smtp_from_email", mode="before"
+    )
+    @classmethod
+    def normalize_optional_smtp_text(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
+    @field_validator("smtp_password", mode="before")
+    @classmethod
+    def normalize_optional_smtp_password(cls, value: object) -> object:
+        if value == "":
+            return None
+        return value
 
     @field_validator("database_url")
     @classmethod

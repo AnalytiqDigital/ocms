@@ -22,6 +22,7 @@ import { OfficerProfilePage } from '@/pages/OfficerProfilePage'
 import { OfficersPage } from '@/pages/OfficersPage'
 import { PublicFeedbackPage } from '@/pages/PublicFeedbackPage'
 import { ReportsPage } from '@/pages/ReportsPage'
+import { SettingsPage } from '@/pages/SettingsPage'
 import { SystemActivityPage } from '@/pages/SystemActivityPage'
 
 const moduleItems = NAV_ITEMS.filter(
@@ -37,7 +38,8 @@ const moduleItems = NAV_ITEMS.filter(
     item.to !== '/feedback' &&
     item.to !== '/reports' &&
     item.to !== '/administration' &&
-    item.to !== '/system-activity',
+    item.to !== '/system-activity' &&
+    item.to !== '/settings',
 )
 
 export default function App() {
@@ -146,6 +148,14 @@ export default function App() {
                 element={
                   <RequirePermission permission="audit:read">
                     <SystemActivityPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="settings"
+                element={
+                  <RequirePermission permission="settings:read">
+                    <SettingsPage />
                   </RequirePermission>
                 }
               />

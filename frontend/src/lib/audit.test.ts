@@ -12,6 +12,7 @@ describe('audit action presentation (PT-7.03)', () => {
       'Override injection',
     )
     expect(auditActionLabel('officer.promoted')).toBe('Officer promoted')
+    expect(auditActionLabel('settings.updated')).toBe('Settings updated')
     expect(auditActionLabel('eligibility.exception_approved')).toBe(
       'Eligibility exception',
     )

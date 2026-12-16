@@ -83,8 +83,8 @@ What each line does:
 
 - `$env:DATABASE_URL = "..."` — sets the target database for this window. It
   overrides `backend\.env`, so local development is untouched.
-- `-m alembic upgrade head` — applies every migration, `0001`→`0014`, in order.
-- `-m alembic current` — prints the revision now installed; expect `0014_course_history_attendance (head)`.
+- `-m alembic upgrade head` — applies every migration, `0001`→`0015`, in order.
+- `-m alembic current` — prints the revision now installed; expect `0015_system_settings (head)`.
 
 If this fails, nothing else will work: check that the host is reachable and the
 password has no unescaped `@` or `?` (URL-encode those as `%40` / `%3F`).
@@ -109,6 +109,7 @@ idempotent transaction:
 - 7 system roles and the permission catalogue,
 - Nigerian Army ranks, corps, departments, units, and officer types,
 - course categories and the legacy course catalogue,
+- the initial persisted Settings record, without overwriting existing Settings,
 - one active Super Admin holding every permission.
 
 Safety rules built into the script (PT-8.03):
@@ -125,6 +126,13 @@ would rather keep it out of shell history.
 After changing built-in role permissions in code, rerun this seed against the
 deployed database so existing system roles receive the updated permissions.
 Existing administrator accounts and passwords are not changed.
+
+The Settings workspace stores organization details and feedback defaults in the
+database. The business timezone and SMTP connection details remain deployment
+environment variables. For SMTP, set `SMTP_HOST`, `SMTP_FROM_EMAIL`, and the
+appropriate port/security mode; add `SMTP_USERNAME` and `SMTP_PASSWORD` when
+your mail provider requires authentication. Never paste SMTP credentials into
+the application UI. Redeploy after changing Vercel environment variables.
 
 Close this PowerShell window when you are done, so a later `uvicorn` run cannot
 accidentally point at the cloud database.

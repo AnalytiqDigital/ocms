@@ -58,6 +58,7 @@ AUDIT_ACTION_TYPES = (
     "user.deleted",
     "user.restored",
     "user.password_reset",
+    "settings.updated",
 )
 
 
