@@ -5,11 +5,11 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import require_permissions
-from app.core.permissions import PermissionCode
+from app.api.deps import CurrentUser, require_permissions
+from app.core.permissions import PermissionCode, RoleCode
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.assessment import (
@@ -37,6 +37,18 @@ router = APIRouter(prefix="/feedback", tags=["Feedback"])
 
 _read = require_permissions(PermissionCode.FEEDBACK_READ)
 _manage = require_permissions(PermissionCode.FEEDBACK_MANAGE)
+
+
+async def _system_admin_publish_permission(actor: CurrentUser) -> User:
+    if (
+        RoleCode.SUPER_ADMIN.value not in actor.role_codes
+        or not actor.has_permission(PermissionCode.FEEDBACK_PUBLISH.value)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only a System Administrator can publish participant feedback.",
+        )
+    return actor
 
 
 @router.get(
@@ -142,6 +154,6 @@ async def publish_feedback_response(
     response_id: uuid.UUID,
     payload: FeedbackActionInput,
     session: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[User, Depends(_manage)],
+    actor: Annotated[User, Depends(_system_admin_publish_permission)],
 ) -> FeedbackResponseDetail:
     return await publish_feedback(session, response_id, payload, actor=actor)

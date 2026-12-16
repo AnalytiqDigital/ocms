@@ -459,6 +459,45 @@ Set on the **web** project (`frontend/`):
 
 ---
 
+## Office LAN feedback links
+
+The public participant feedback form works without an OCMS login. When attendance
+is marked complete, OCMS creates a personal, single-use, expiring link. Set
+`PUBLIC_BASE_URL` to the **web app's address as opened by participants**, not
+`localhost` and not the API address. For example:
+
+```text
+PUBLIC_BASE_URL=https://ocms.office.local
+CORS_ORIGINS=https://ocms.office.local
+```
+
+For a separate API host, build the frontend with its LAN API address:
+
+```text
+VITE_API_BASE_URL=https://ocms-api.office.local/api/v1
+```
+
+Use stable office DNS names where possible, or reserve static LAN IP addresses.
+The DNS name/IP, frontend build setting, API CORS origin, and `PUBLIC_BASE_URL`
+must match the actual addresses that staff and course participants can reach.
+Do not use `localhost` for shared links: it points to each participant's own
+device. If the web app and API share an origin behind a reverse proxy, the
+frontend can keep the default `/api/v1` API base and CORS should allow that web
+origin. Configure the proxy to send `/api/v1/*` to FastAPI and serve the
+frontend's `index.html` for the `/feedback/submit/<token>` route, so opening a
+copied link directly still loads the React form.
+
+The office firewall must allow client devices to reach the web app and API.
+Links only work for people on the office LAN unless the server is also made
+reachable through an approved VPN or secure external access path. Feedback links
+are bearer tokens, so protect them with HTTPS, use private network access, and
+avoid sending them through untrusted channels. For IP-based access, configure a
+trusted TLS certificate whose subject alternative name includes that IP; an
+internal DNS name with a certificate from the office's trusted certificate
+authority is usually easier to maintain.
+
+---
+
 ## PT-8 acceptance matrix
 
 | ID | Requirement | Verified by |

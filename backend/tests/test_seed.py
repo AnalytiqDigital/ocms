@@ -2,6 +2,7 @@
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import selectinload
 
 from app.core.permissions import (
     ALL_PERMISSIONS,
@@ -66,6 +67,42 @@ async def test_course_admin_can_create_nominations(
     assert PermissionCode.NOMINATIONS_CREATE.value in {
         permission.code for permission in role.permissions
     }
+
+
+async def test_only_super_admin_role_can_publish_feedback(
+    seeded_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with seeded_factory() as session:
+        roles = {
+            role.code: role
+            for role in (
+                await session.scalars(
+                    select(Role).options(selectinload(Role.permissions))
+                )
+            ).all()
+        }
+
+    publish_permission = PermissionCode.FEEDBACK_PUBLISH.value
+    assert publish_permission in {
+        permission.code
+        for permission in roles[RoleCode.SUPER_ADMIN.value].permissions
+    }
+    for role_code in (
+        RoleCode.COURSE_ADMIN.value,
+        RoleCode.TRAINER.value,
+        RoleCode.PERSONNEL_ADMIN.value,
+        RoleCode.APPROVING_AUTHORITY.value,
+        RoleCode.OFFICER.value,
+        RoleCode.READ_ONLY.value,
+    ):
+        assert publish_permission not in {
+            permission.code
+            for permission in roles[role_code].permissions
+        }
+    for role_code in (RoleCode.COURSE_ADMIN.value, RoleCode.TRAINER.value):
+        assert PermissionCode.FEEDBACK_MANAGE.value in {
+            permission.code for permission in roles[role_code].permissions
+        }
 
 
 async def test_seed_is_idempotent(

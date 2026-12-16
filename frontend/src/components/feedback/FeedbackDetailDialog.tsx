@@ -26,6 +26,7 @@ import type { FeedbackResponseDetail } from '@/types/assessment'
 interface FeedbackDetailDialogProps {
   responseId: string
   canManage: boolean
+  canPublish: boolean
   onClose: () => void
   onChanged: () => void
 }
@@ -35,6 +36,7 @@ type BusyAction = 'review' | 'remarks' | 'publish' | null
 export function FeedbackDetailDialog({
   responseId,
   canManage,
+  canPublish,
   onClose,
   onChanged,
 }: FeedbackDetailDialogProps) {
@@ -224,8 +226,8 @@ export function FeedbackDetailDialog({
           {!published ? (
             <p className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-5 text-amber-800">
               <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              Participant feedback is never published automatically. A supervisor
-              must review the submission and publish it explicitly.
+              Participant feedback is never published automatically. Staff must
+              review it, and only a System Administrator can publish it.
             </p>
           ) : null}
 
@@ -300,7 +302,7 @@ export function FeedbackDetailDialog({
             ) : null}
           </section>
 
-          {canManage && !published ? (
+          {(canReview || (canPublish && underReview)) && !published ? (
             <section className="space-y-2 rounded-lg border border-cream-200 bg-cream-50/60 p-3.5">
               <label htmlFor="feedback-action-comment" className="ocms-label">
                 Administrative comment{' '}
@@ -340,7 +342,7 @@ export function FeedbackDetailDialog({
                 </div>
               ) : null}
 
-              {underReview ? (
+              {canPublish && underReview ? (
                 confirmingPublish ? (
                   <div className="rounded-lg border border-amber-300 bg-amber-50 p-3">
                     <p className="text-xs leading-5 text-amber-900">

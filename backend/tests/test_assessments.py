@@ -595,6 +595,12 @@ async def test_pt6_09_assessment_permissions(
         f"/api/v1/feedback/{response_id}/review", json={"comment": "Trainer review."}
     )
     assert reviewed.status_code == 200, reviewed.text
+    trainer_publish_denied = await client.post(
+        f"/api/v1/feedback/{response_id}/publish",
+        json={"comment": "Trainer cannot publish."},
+    )
+    assert trainer_publish_denied.status_code == 403
+    assert "System Administrator" in trainer_publish_denied.json()["detail"]
     grade_denied = await client.put(
         f"/api/v1/course-grades/{record['assignment_id']}",
         json={"grade": "pass", "remarks": "Trainer entry"},

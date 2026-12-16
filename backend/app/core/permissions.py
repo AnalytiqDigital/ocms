@@ -41,6 +41,7 @@ class PermissionCode(StrEnum):
     FEEDBACK_READ = "feedback:read"
     FEEDBACK_SUBMIT = "feedback:submit"
     FEEDBACK_MANAGE = "feedback:manage"
+    FEEDBACK_PUBLISH = "feedback:publish"
 
     GRADES_READ = "grades:read"
     GRADES_MANAGE = "grades:manage"
@@ -194,7 +195,13 @@ PERMISSION_CATALOG: tuple[PermissionDefinition, ...] = (
         PermissionCode.FEEDBACK_MANAGE,
         "Manage feedback",
         "Assessment",
-        "Configure feedback instruments and manage submissions.",
+        "Configure feedback instruments, review submissions, and manage internal remarks.",
+    ),
+    _permission(
+        PermissionCode.FEEDBACK_PUBLISH,
+        "Publish feedback",
+        "Assessment",
+        "Approve and publish reviewed participant feedback as a System Administrator.",
     ),
     _permission(
         PermissionCode.GRADES_READ,

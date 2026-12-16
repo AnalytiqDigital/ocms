@@ -48,6 +48,7 @@ function errorMessage(error: unknown, fallback: string): string {
 export function FeedbackAssessmentsPage() {
   const { user } = useAuth()
   const canManage = user?.permissions.includes('feedback:manage') ?? false
+  const canPublish = user?.permissions.includes('feedback:publish') ?? false
 
   const [searchParams, setSearchParams] = useSearchParams()
 
@@ -515,6 +516,7 @@ export function FeedbackAssessmentsPage() {
         <FeedbackDetailDialog
           responseId={openId}
           canManage={canManage}
+          canPublish={canPublish}
           onClose={() => setOpenId(null)}
           onChanged={() => setRefreshToken((token) => token + 1)}
         />
