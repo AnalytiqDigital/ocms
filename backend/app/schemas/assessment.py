@@ -213,6 +213,16 @@ class AttendanceListResponse(BaseModel):
     pages: int
 
 
+class OfficerFeedbackTaskRead(BaseModel):
+    request_id: uuid.UUID
+    course: CourseBrief
+    template_title: str
+    status: FeedbackRequestStatus
+    expires_at: datetime
+    submitted_at: datetime | None
+    expired: bool
+
+
 class PublicFeedbackQuestion(BaseModel):
     id: str
     prompt: str
@@ -263,11 +273,17 @@ class FeedbackAnswerRead(BaseModel):
     prompt: str
     type: FeedbackQuestionType
     value: str | int | None
+    required: bool
+    scale_min: int
+    scale_max: int
+    options: list[str]
 
 
 class FeedbackPublicationRead(BaseModel):
     id: uuid.UUID
-    action: Literal["review_started", "remarks_updated", "published"]
+    action: Literal[
+        "review_started", "remarks_updated", "answers_edited", "published"
+    ]
     actor: str
     actor_role: str
     comment: str
@@ -318,6 +334,21 @@ class FeedbackActionInput(BaseModel):
     @classmethod
     def clean_comment(cls, value: str) -> str:
         return _clean_text(value)
+
+
+class FeedbackAnswersUpdateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    answers: list[PublicFeedbackAnswer] = Field(min_length=1, max_length=50)
+    comment: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("comment")
+    @classmethod
+    def clean_comment(cls, value: str) -> str:
+        cleaned = _clean_text(value)
+        if not cleaned:
+            raise ValueError("Provide a reason for editing answers.")
+        return cleaned
 
 
 class FeedbackRemarksInput(BaseModel):

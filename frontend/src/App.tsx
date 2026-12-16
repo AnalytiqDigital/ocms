@@ -12,7 +12,7 @@ import { CourseAssignmentsPage } from '@/pages/CourseAssignmentsPage'
 import { CourseEligibilityPage } from '@/pages/CourseEligibilityPage'
 import { CoursesPage } from '@/pages/CoursesPage'
 import { DashboardPage } from '@/pages/DashboardPage'
-import { FeedbackAssessmentsPage } from '@/pages/FeedbackAssessmentsPage'
+import { FeedbackPage } from '@/pages/FeedbackPage'
 import { GapAnalysisPage } from '@/pages/GapAnalysisPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { ModulePage } from '@/pages/ModulePage'
@@ -20,7 +20,6 @@ import { NominationsPage } from '@/pages/NominationsPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { OfficerProfilePage } from '@/pages/OfficerProfilePage'
 import { OfficersPage } from '@/pages/OfficersPage'
-import { PublicFeedbackPage } from '@/pages/PublicFeedbackPage'
 import { ReportsPage } from '@/pages/ReportsPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { SystemActivityPage } from '@/pages/SystemActivityPage'
@@ -49,8 +48,6 @@ export default function App() {
         <FeedbackSounds />
         <Routes>
           <Route path="/login" element={<LoginPage />} />
-          <Route path="/feedback/submit/:token" element={<PublicFeedbackPage />} />
-
           <Route element={<RequireAuth />}>
             <Route element={<AppLayout />}>
               <Route index element={<DashboardPage />} />
@@ -123,7 +120,7 @@ export default function App() {
                 path="feedback"
                 element={
                   <RequirePermission permission="feedback:read">
-                    <FeedbackAssessmentsPage />
+                    <FeedbackPage />
                   </RequirePermission>
                 }
               />

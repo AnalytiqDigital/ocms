@@ -21,7 +21,10 @@ import {
   normaliseRemarks,
 } from '@/lib/assessment'
 import { formatDateTime } from '@/lib/format'
-import type { FeedbackResponseDetail } from '@/types/assessment'
+import type {
+  FeedbackAnswerInput,
+  FeedbackResponseDetail,
+} from '@/types/assessment'
 
 interface FeedbackDetailDialogProps {
   responseId: string
@@ -31,7 +34,7 @@ interface FeedbackDetailDialogProps {
   onChanged: () => void
 }
 
-type BusyAction = 'review' | 'remarks' | 'publish' | null
+type BusyAction = 'review' | 'remarks' | 'answers' | 'publish' | null
 
 export function FeedbackDetailDialog({
   responseId,
@@ -47,6 +50,10 @@ export function FeedbackDetailDialog({
 
   const [remarks, setRemarks] = useState('')
   const [comment, setComment] = useState('')
+  const [answerEditReason, setAnswerEditReason] = useState('')
+  const [editedAnswers, setEditedAnswers] = useState<
+    Record<string, string | number | null>
+  >({})
   const [busy, setBusy] = useState<BusyAction>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [confirmingPublish, setConfirmingPublish] = useState(false)
@@ -60,6 +67,14 @@ export function FeedbackDetailDialog({
       .then((response) => {
         setDetail(response)
         setRemarks(response.internal_remarks)
+        setEditedAnswers(
+          Object.fromEntries(
+            response.answers.map((answer) => [
+              answer.question_id,
+              answer.value,
+            ]),
+          ),
+        )
       })
       .catch((requestError: unknown) => {
         if (requestError instanceof DOMException && requestError.name === 'AbortError') {
@@ -82,6 +97,12 @@ export function FeedbackDetailDialog({
   function applyDetail(next: FeedbackResponseDetail) {
     setDetail(next)
     setRemarks(next.internal_remarks)
+    setEditedAnswers(
+      Object.fromEntries(
+        next.answers.map((answer) => [answer.question_id, answer.value]),
+      ),
+    )
+    setAnswerEditReason('')
     setComment('')
     setConfirmingPublish(false)
     onChanged()
@@ -124,7 +145,58 @@ export function FeedbackDetailDialog({
     }
   }
 
+  async function handleSaveAnswers() {
+    if (!detail) return
+    if (!answerEditReason.trim()) {
+      setActionError('Enter a reason for editing the officer’s answers.')
+      return
+    }
+
+    const answers: FeedbackAnswerInput[] = detail.answers.map((answer) => {
+      const value = editedAnswers[answer.question_id] ?? null
+      if (answer.type === 'rating') {
+        return {
+          question_id: answer.question_id,
+          rating: value === null || value === '' ? undefined : Number(value),
+        }
+      }
+      if (answer.type === 'choice') {
+        return {
+          question_id: answer.question_id,
+          choice: value === null ? '' : String(value),
+        }
+      }
+      return {
+        question_id: answer.question_id,
+        text: value === null ? '' : String(value),
+      }
+    })
+
+    setBusy('answers')
+    setActionError(null)
+    try {
+      applyDetail(
+        await feedbackApi.updateAnswers(
+          responseId,
+          answers,
+          answerEditReason,
+        ),
+      )
+    } catch (requestError) {
+      handleActionError(
+        requestError,
+        'The edited answers could not be saved.',
+      )
+    } finally {
+      setBusy(null)
+    }
+  }
+
   async function handlePublish() {
+    if (answersDirty) {
+      setActionError('Save your answer edits before final approval.')
+      return
+    }
     setBusy('publish')
     setActionError(null)
     try {
@@ -140,6 +212,12 @@ export function FeedbackDetailDialog({
   const canReview = canManage && status === 'submitted'
   const underReview = status === 'under_review'
   const published = status === 'published'
+  const canEditAnswers = canPublish && underReview
+  const answersDirty =
+    detail?.answers.some(
+      (answer) =>
+        (editedAnswers[answer.question_id] ?? null) !== answer.value,
+    ) ?? false
 
   return (
     <Modal
@@ -227,7 +305,8 @@ export function FeedbackDetailDialog({
             <p className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-5 text-amber-800">
               <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               Participant feedback is never published automatically. Staff must
-              review it, and only a System Administrator can publish it.
+              review it. A System Administrator can edit the answers and give
+              final approval.
             </p>
           ) : null}
 
@@ -236,23 +315,130 @@ export function FeedbackDetailDialog({
               id="feedback-answers"
               className="text-xs font-semibold uppercase tracking-[0.12em] text-ink-500"
             >
-              Participant responses
+              Officer responses
             </h3>
             <ul className="mt-2 space-y-2">
-              {detail.answers.map((answer) => (
-                <li
-                  key={answer.question_id}
-                  className="rounded-lg border border-cream-200 bg-white px-3.5 py-2.5"
-                >
-                  <p className="text-[11px] font-medium text-ink-500">
-                    {answer.prompt}
-                  </p>
-                  <p className="mt-1 text-sm text-forest-900">
-                    {formatAnswerValue(answer.value)}
-                  </p>
-                </li>
-              ))}
+              {detail.answers.map((answer) => {
+                const value = editedAnswers[answer.question_id] ?? null
+                return (
+                  <li
+                    key={answer.question_id}
+                    className="rounded-lg border border-cream-200 bg-white px-3.5 py-2.5"
+                  >
+                    <p className="text-[11px] font-medium text-ink-500">
+                      {answer.prompt}
+                    </p>
+                    {canEditAnswers && answer.type === 'rating' ? (
+                      <select
+                        value={value === null ? '' : String(value)}
+                        onChange={(event) =>
+                          setEditedAnswers((current) => ({
+                            ...current,
+                            [answer.question_id]:
+                              event.target.value === ''
+                                ? null
+                                : Number(event.target.value),
+                          }))
+                        }
+                        className="ocms-input mt-1.5"
+                        aria-label={`Edit answer: ${answer.prompt}`}
+                      >
+                        <option value="">
+                          {answer.required ? 'Select a rating' : 'No response'}
+                        </option>
+                        {Array.from(
+                          {
+                            length: answer.scale_max - answer.scale_min + 1,
+                          },
+                          (_, index) => answer.scale_min + index,
+                        ).map((rating) => (
+                          <option key={rating} value={rating}>
+                            {rating}
+                          </option>
+                        ))}
+                      </select>
+                    ) : canEditAnswers && answer.type === 'choice' ? (
+                      <select
+                        value={value === null ? '' : String(value)}
+                        onChange={(event) =>
+                          setEditedAnswers((current) => ({
+                            ...current,
+                            [answer.question_id]: event.target.value || null,
+                          }))
+                        }
+                        className="ocms-input mt-1.5"
+                        aria-label={`Edit answer: ${answer.prompt}`}
+                      >
+                        <option value="">
+                          {answer.required ? 'Choose an option' : 'No response'}
+                        </option>
+                        {answer.options.map((option) => (
+                          <option key={option} value={option}>
+                            {option}
+                          </option>
+                        ))}
+                      </select>
+                    ) : canEditAnswers ? (
+                      <textarea
+                        value={value === null ? '' : String(value)}
+                        onChange={(event) =>
+                          setEditedAnswers((current) => ({
+                            ...current,
+                            [answer.question_id]: event.target.value,
+                          }))
+                        }
+                        rows={3}
+                        maxLength={4000}
+                        className="ocms-input mt-1.5 resize-none"
+                        aria-label={`Edit answer: ${answer.prompt}`}
+                      />
+                    ) : (
+                      <p className="mt-1 text-sm text-forest-900">
+                        {formatAnswerValue(answer.value)}
+                      </p>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
+            {canEditAnswers ? (
+              <div className="mt-3 space-y-2 rounded-lg border border-gold-200 bg-gold-50/40 p-3">
+                <label htmlFor="feedback-answer-edit-reason" className="ocms-label">
+                  Reason for answer changes
+                </label>
+                <textarea
+                  id="feedback-answer-edit-reason"
+                  value={answerEditReason}
+                  onChange={(event) => setAnswerEditReason(event.target.value)}
+                  rows={2}
+                  maxLength={2000}
+                  className="ocms-input resize-none bg-white"
+                  placeholder="Explain why the officer’s submitted answers are being edited."
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={handleSaveAnswers}
+                    disabled={
+                      busy !== null ||
+                      !answersDirty ||
+                      !answerEditReason.trim()
+                    }
+                    className="ocms-btn-secondary px-3 py-1.5 text-xs"
+                  >
+                    {busy === 'answers' ? (
+                      <LoaderCircle
+                        className="h-3.5 w-3.5 animate-spin"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    Save answer edits
+                  </button>
+                </div>
+              </div>
+            ) : null}
           </section>
 
           <section aria-labelledby="feedback-remarks">
@@ -346,8 +532,8 @@ export function FeedbackDetailDialog({
                 confirmingPublish ? (
                   <div className="rounded-lg border border-amber-300 bg-amber-50 p-3">
                     <p className="text-xs leading-5 text-amber-900">
-                      Publishing releases this feedback to oversight reporting and
-                      cannot be undone. Continue?
+                      Final approval locks these answers and releases the feedback
+                      to oversight reporting. This cannot be undone. Continue?
                     </p>
                     <div className="mt-2 flex justify-end gap-2">
                       <button
@@ -361,7 +547,7 @@ export function FeedbackDetailDialog({
                       <button
                         type="button"
                         onClick={handlePublish}
-                        disabled={busy !== null}
+                        disabled={busy !== null || answersDirty}
                         className="ocms-btn-primary px-3 py-1.5 text-xs"
                       >
                         {busy === 'publish' ? (
@@ -372,7 +558,7 @@ export function FeedbackDetailDialog({
                         ) : (
                           <Send className="h-3.5 w-3.5" aria-hidden="true" />
                         )}
-                        Confirm publication
+                        Approve & finalize
                       </button>
                     </div>
                   </div>
@@ -381,11 +567,11 @@ export function FeedbackDetailDialog({
                     <button
                       type="button"
                       onClick={() => setConfirmingPublish(true)}
-                      disabled={busy !== null}
+                      disabled={busy !== null || answersDirty}
                       className="ocms-btn-primary px-3.5 py-2 text-xs"
                     >
                       <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                      Publish feedback
+                      Approve & finalize
                     </button>
                   </div>
                 )

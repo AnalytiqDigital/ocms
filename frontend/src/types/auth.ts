@@ -33,10 +33,15 @@ export interface User {
   permissions: string[]
 }
 
-export interface LoginCredentials {
-  email: string
-  password: string
-}
+export type LoginCredentials =
+  | {
+      email: string
+      password: string
+    }
+  | {
+      service_number: string
+      password: string
+    }
 
 export interface LoginResponse {
   access_token: string

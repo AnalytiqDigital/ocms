@@ -19,9 +19,10 @@ import type {
   FeedbackResponseStatus,
   FeedbackTemplate,
   FeedbackTemplateCreateInput,
-  PublicFeedbackAnswer,
-  PublicFeedbackForm,
-  PublicFeedbackReceipt,
+  FeedbackAnswerInput,
+  FeedbackSubmissionReceipt,
+  OfficerFeedbackForm,
+  OfficerFeedbackTask,
   FeedbackLink,
 } from '@/types/assessment'
 
@@ -54,7 +55,7 @@ export const COMPLETION_STATUS_TONES: Record<CompletionStatus, string> = {
 }
 
 export const FEEDBACK_REQUEST_LABELS: Record<FeedbackRequestStatus, string> = {
-  pending: 'Link open',
+  pending: 'Awaiting officer',
   submitted: 'Submitted',
   revoked: 'Revoked',
 }
@@ -80,7 +81,8 @@ export const FEEDBACK_STATUS_TONES: Record<FeedbackResponseStatus, string> = {
 export const FEEDBACK_ACTION_LABELS = {
   review_started: 'Review started',
   remarks_updated: 'Internal remarks updated',
-  published: 'Published',
+  answers_edited: 'Officer answers edited',
+  published: 'Final approval',
 } as const
 
 export const GRADE_LABELS: Record<CourseGradeValue, string> = {
@@ -143,10 +145,6 @@ export function buildGradeQuery(query: CourseGradeQuery): string {
   })
 }
 
-export function isFeedbackLinkLive(link: FeedbackLink | null): boolean {
-  return link !== null && link.status === 'pending' && link.url !== null
-}
-
 export function formatGradeScore(score: string | null): string {
   return score === null || score === '' ? 'No score' : `${score}%`
 }
@@ -198,6 +196,27 @@ export const attendanceApi = {
 }
 
 export const feedbackApi = {
+  mine(signal?: AbortSignal): Promise<OfficerFeedbackTask[]> {
+    return apiRequest<OfficerFeedbackTask[]>('/feedback/mine', { signal })
+  },
+  myForm(
+    requestId: string,
+    signal?: AbortSignal,
+  ): Promise<OfficerFeedbackForm> {
+    return apiRequest<OfficerFeedbackForm>(
+      `/feedback/mine/${encodeURIComponent(requestId)}`,
+      { signal },
+    )
+  },
+  submitMine(
+    requestId: string,
+    answers: FeedbackAnswerInput[],
+  ): Promise<FeedbackSubmissionReceipt> {
+    return apiRequest<FeedbackSubmissionReceipt>(
+      `/feedback/mine/${encodeURIComponent(requestId)}`,
+      { method: 'POST', body: { answers } },
+    )
+  },
   list(
     query: FeedbackQuery = {},
     signal?: AbortSignal,
@@ -225,6 +244,16 @@ export const feedbackApi = {
       body: { internal_remarks: internalRemarks },
     })
   },
+  updateAnswers(
+    id: string,
+    answers: FeedbackAnswerInput[],
+    comment: string,
+  ): Promise<FeedbackResponseDetail> {
+    return apiRequest<FeedbackResponseDetail>(`/feedback/${id}/answers`, {
+      method: 'PATCH',
+      body: { answers, comment },
+    })
+  },
   publish(id: string, comment = ''): Promise<FeedbackResponseDetail> {
     return apiRequest<FeedbackResponseDetail>(`/feedback/${id}/publish`, {
       method: 'POST',
@@ -243,23 +272,6 @@ export const feedbackApi = {
     return apiRequest<FeedbackTemplate>('/feedback/templates', {
       method: 'POST',
       body,
-    })
-  },
-}
-
-export const publicFeedbackApi = {
-  get(token: string, signal?: AbortSignal): Promise<PublicFeedbackForm> {
-    return apiRequest<PublicFeedbackForm>(`/public/feedback/${token}`, {
-      signal,
-    })
-  },
-  submit(
-    token: string,
-    answers: PublicFeedbackAnswer[],
-  ): Promise<PublicFeedbackReceipt> {
-    return apiRequest<PublicFeedbackReceipt>(`/public/feedback/${token}`, {
-      method: 'POST',
-      body: { answers },
     })
   },
 }

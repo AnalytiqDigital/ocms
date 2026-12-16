@@ -7,7 +7,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
 from app.models.settings import SystemSettings
-from tests.test_assessments import _anonymous, _assign, _complete, _prepare, _token
+from tests.test_assessments import (
+    _assign,
+    _complete,
+    _officer_client,
+    _prepare,
+)
 from tests.test_nominations import _login, _reference
 
 
@@ -58,9 +63,9 @@ async def test_settings_apply_feedback_defaults_to_new_requests(
     remaining = expiry - datetime.now(UTC)
     assert 5 * 60 * 60 < remaining.total_seconds() <= 6 * 60 * 60
 
-    async with _anonymous() as anonymous:
-        form = await anonymous.get(
-            f"/api/v1/public/feedback/{_token(completed['feedback']['url'])}"
+    async with _officer_client(seeded_factory, officers[0]) as participant:
+        form = await participant.get(
+            f"/api/v1/feedback/mine/{completed['feedback']['request_id']}"
         )
     assert form.status_code == 200, form.text
     assert form.json()["instructions"] == "Tell us what you learned."

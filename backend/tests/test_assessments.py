@@ -1,24 +1,33 @@
 """Phase 6 attendance, feedback, publication, and grade tests (PT-6 series).
 
 Traceability:
-PT-6.01 roster provisioning and attendance summary, PT-6.02 completion issues a
-secure tokenised link, PT-6.03 public form and answer validation, PT-6.04
-single-use consumption, PT-6.05 review before publication, PT-6.06 append-only
-publication audit and remarks, PT-6.07 completion reversal and link revocation,
+PT-6.01 roster provisioning and attendance summary, PT-6.02 completion opens a
+timed officer feedback task, PT-6.03 authenticated form and answer validation,
+PT-6.04 single-use consumption, PT-6.05 review before publication, PT-6.06
+append-only publication audit and remarks, PT-6.07 completion reversal and
+feedback revocation,
 PT-6.08 verified grade upsert and officer summary, PT-6.09 permissions,
 PT-6.10 questionnaire versioning and template validation.
 """
 
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import selectinload
 
+from app.core.security import hash_password
 from app.main import app
+from app.models.assessment import FeedbackRequest
+from app.models.personnel import Officer
+from app.models.rbac import Role
+from app.models.user import User
 from tests.conftest import TEST_ADMIN_EMAIL, TEST_ADMIN_PASSWORD
 from tests.test_nominations import (
     _approve_path,
@@ -85,23 +94,86 @@ async def _complete(
     return response.json()
 
 
-def _token(url: str) -> str:
-    return url.rsplit("/", 1)[-1]
-
-
 def _anonymous() -> AsyncClient:
     return AsyncClient(
         transport=ASGITransport(app=app), base_url="http://testserver"
     )
 
 
-async def _submit_public(
-    token: str, answers: list[dict[str, Any]]
-) -> Any:
-    async with _anonymous() as anon:
-        return await anon.post(
-            f"/api/v1/public/feedback/{token}", json={"answers": answers}
+@asynccontextmanager
+async def _officer_client(
+    factory: async_sessionmaker[AsyncSession],
+    officer: dict[str, Any],
+) -> AsyncIterator[AsyncClient]:
+    password = "OfficerFeedback@2026"
+    async with factory() as session:
+        role = await session.scalar(select(Role).where(Role.code == "officer"))
+        record = await session.get(Officer, UUID(officer["id"]))
+        assert role is not None and record is not None
+        user = None
+        if record.user_id is not None:
+            user = await session.scalar(
+                select(User)
+                .where(User.id == record.user_id)
+                .options(selectinload(User.roles))
+            )
+        if user is None:
+            user = User(
+                email=f"feedback-{officer['id']}@ocms.example.com",
+                password_hash=hash_password(password),
+                first_name=record.first_name,
+                last_name=record.last_name,
+                service_number=record.service_number,
+                roles=[role],
+            )
+            session.add(user)
+            await session.flush()
+            record.user_id = user.id
+        else:
+            user.password_hash = hash_password(password)
+            user.roles = [role]
+        await session.commit()
+
+    async with _anonymous() as participant:
+        rejected = await participant.post(
+            "/api/v1/auth/login",
+            json={
+                "service_number": officer["service_number"],
+                "password": "IncorrectPassword@2026",
+            },
         )
+        assert rejected.status_code == 401
+        login = await participant.post(
+            "/api/v1/auth/login",
+            json={
+                "service_number": officer["service_number"],
+                "password": password,
+            },
+        )
+        assert login.status_code == 200, login.text
+        yield participant
+
+
+async def _submit_as_officer(
+    factory: async_sessionmaker[AsyncSession],
+    officer: dict[str, Any],
+    request_id: str,
+    answers: list[dict[str, Any]] = DEFAULT_ANSWERS,
+) -> Any:
+    async with _officer_client(factory, officer) as participant:
+        return await participant.post(
+            f"/api/v1/feedback/mine/{request_id}",
+            json={"answers": answers},
+        )
+
+
+async def _get_officer_form(
+    factory: async_sessionmaker[AsyncSession],
+    officer: dict[str, Any],
+    request_id: str,
+) -> Any:
+    async with _officer_client(factory, officer) as participant:
+        return await participant.get(f"/api/v1/feedback/mine/{request_id}")
 
 
 async def test_pt6_01_roster_provisioning_and_summary(
@@ -155,7 +227,7 @@ async def test_pt6_01_roster_provisioning_and_summary(
     assert courses.json()[0]["summary"]["total"] == 1
 
 
-async def test_pt6_02_completion_issues_secure_link(
+async def test_pt6_02_completion_opens_timed_officer_feedback(
     client: AsyncClient, seeded_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     await _login(client)
@@ -193,9 +265,8 @@ async def test_pt6_02_completion_issues_secure_link(
     assert link is not None
     assert link["status"] == "pending"
     assert link["used_at"] is None
-    assert link["url"].startswith("http://localhost:5173/feedback/submit/")
-    token = _token(link["url"])
-    assert UUID(token)
+    assert link["url"] is None
+    request_id = link["request_id"]
 
     expires_at = datetime.fromisoformat(link["expires_at"])
     if expires_at.tzinfo is None:
@@ -208,16 +279,22 @@ async def test_pt6_02_completion_issues_secure_link(
     assert overview.json()[0]["summary"]["feedback_pending"] == 1
     assert overview.json()[0]["summary"]["feedback_submitted"] == 0
 
-    async with _anonymous() as anon:
-        form = await anon.get(f"/api/v1/public/feedback/{token}")
-    assert form.status_code == 200, form.text
-    payload = form.json()
-    assert payload["course_code"] == course["code"]
-    assert payload["officer_name"] == "Nominee Adeyemi"
-    assert payload["template_title"]
-    assert payload["instructions"]
-    assert len(payload["questions"]) == 5
-    assert "email" not in payload and "phone" not in payload
+    async with _officer_client(seeded_factory, officers[0]) as participant:
+        tasks = await participant.get("/api/v1/feedback/mine")
+        assert tasks.status_code == 200, tasks.text
+        assert len(tasks.json()) == 1
+        assert tasks.json()[0]["request_id"] == request_id
+        assert tasks.json()[0]["expired"] is False
+
+        form = await participant.get(f"/api/v1/feedback/mine/{request_id}")
+        assert form.status_code == 200, form.text
+        payload = form.json()
+        assert payload["course_code"] == course["code"]
+        assert payload["officer_name"] == "Nominee Adeyemi"
+        assert payload["template_title"]
+        assert payload["instructions"]
+        assert len(payload["questions"]) == 5
+        assert "email" not in payload and "phone" not in payload
     assert {question["id"] for question in payload["questions"]} >= {
         "content_relevance",
         "instruction_quality",
@@ -227,7 +304,7 @@ async def test_pt6_02_completion_issues_secure_link(
     }
 
 
-async def test_pt6_03_public_form_validation_and_single_use(
+async def test_pt6_03_authenticated_form_validation_and_single_use(
     client: AsyncClient, seeded_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     await _login(client)
@@ -235,55 +312,113 @@ async def test_pt6_03_public_form_validation_and_single_use(
     course, officers = await _prepare(client, seeded_factory, reference)
     record = await _assign(client, course, officers[0])
     completed = await _complete(client, record["id"])
-    token = _token(completed["feedback"]["url"])
+    request_id = completed["feedback"]["request_id"]
 
-    missing = await _submit_public(token, DEFAULT_ANSWERS[:2])
-    assert missing.status_code == 422
-    assert "required" in missing.json()["detail"].lower()
+    async with _officer_client(seeded_factory, officers[0]) as participant:
+        missing = await participant.post(
+            f"/api/v1/feedback/mine/{request_id}",
+            json={"answers": DEFAULT_ANSWERS[:2]},
+        )
+        assert missing.status_code == 422
+        assert "required" in missing.json()["detail"].lower()
 
-    unknown = await _submit_public(
-        token,
-        DEFAULT_ANSWERS + [{"question_id": "unknown_question", "text": "x"}],
-    )
-    assert unknown.status_code == 422
-    assert "not part of this questionnaire" in unknown.json()["detail"]
+        unknown = await participant.post(
+            f"/api/v1/feedback/mine/{request_id}",
+            json={
+                "answers": DEFAULT_ANSWERS
+                + [{"question_id": "unknown_question", "text": "x"}]
+            },
+        )
+        assert unknown.status_code == 422
+        assert "not part of this questionnaire" in unknown.json()["detail"]
 
-    out_of_range = await _submit_public(
-        token,
-        [dict(DEFAULT_ANSWERS[0], rating=9)] + DEFAULT_ANSWERS[1:],
-    )
-    assert out_of_range.status_code == 422
-    assert "between" in out_of_range.json()["detail"]
+        out_of_range = await participant.post(
+            f"/api/v1/feedback/mine/{request_id}",
+            json={
+                "answers": [dict(DEFAULT_ANSWERS[0], rating=9)]
+                + DEFAULT_ANSWERS[1:]
+            },
+        )
+        assert out_of_range.status_code == 422
+        assert "between" in out_of_range.json()["detail"]
 
-    duplicate = await _submit_public(
-        token, DEFAULT_ANSWERS + [{"question_id": "content_relevance", "rating": 2}]
-    )
-    assert duplicate.status_code == 422
+        duplicate = await participant.post(
+            f"/api/v1/feedback/mine/{request_id}",
+            json={
+                "answers": DEFAULT_ANSWERS
+                + [{"question_id": "content_relevance", "rating": 2}]
+            },
+        )
+        assert duplicate.status_code == 422
 
-    submitted = await _submit_public(token, DEFAULT_ANSWERS)
-    assert submitted.status_code == 201, submitted.text
-    assert "administrative review" in submitted.json()["message"]
+        submitted = await participant.post(
+            f"/api/v1/feedback/mine/{request_id}",
+            json={"answers": DEFAULT_ANSWERS},
+        )
+        assert submitted.status_code == 201, submitted.text
+        assert "administrative review" in submitted.json()["message"]
+
+        reused_form = await participant.get(
+            f"/api/v1/feedback/mine/{request_id}"
+        )
+        assert reused_form.status_code == 410
+        reused_post = await participant.post(
+            f"/api/v1/feedback/mine/{request_id}",
+            json={"answers": DEFAULT_ANSWERS},
+        )
+        assert reused_post.status_code == 410
+
+    async with _anonymous() as anon:
+        anonymous_submit = await anon.post(
+            f"/api/v1/feedback/mine/{request_id}",
+            json={"answers": DEFAULT_ANSWERS},
+        )
+        old_public_route = await anon.get(
+            f"/api/v1/public/feedback/{uuid4()}"
+        )
+    assert anonymous_submit.status_code == 401
+    assert old_public_route.status_code == 404
 
     overview = await client.get("/api/v1/attendance/courses")
     assert overview.status_code == 200, overview.text
     assert overview.json()[0]["summary"]["feedback_pending"] == 0
     assert overview.json()[0]["summary"]["feedback_submitted"] == 1
 
-    async with _anonymous() as anon:
-        reused_form = await anon.get(f"/api/v1/public/feedback/{token}")
-        reused_post = await anon.post(
-            f"/api/v1/public/feedback/{token}",
-            json={"answers": DEFAULT_ANSWERS},
-        )
-    assert reused_form.status_code == 410
-    assert reused_post.status_code == 410
-    assert "already been used" in reused_form.json()["detail"]
-
     refreshed = await client.get("/api/v1/attendance", params={"course_id": course["id"]})
     summary = refreshed.json()["summary"]
     assert summary["completed"] == 1
     assert summary["feedback_submitted"] == 1
     assert summary["feedback_pending"] == 0
+
+
+async def test_officer_feedback_is_unavailable_after_deadline(
+    client: AsyncClient, seeded_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await _login(client)
+    reference = await _reference(client)
+    course, officers = await _prepare(client, seeded_factory, reference)
+    record = await _assign(client, course, officers[0])
+    completed = await _complete(client, record["id"])
+    request_id = completed["feedback"]["request_id"]
+
+    async with seeded_factory() as session:
+        request = await session.get(FeedbackRequest, UUID(request_id))
+        assert request is not None
+        request.expires_at = datetime.now(UTC) - timedelta(minutes=1)
+        await session.commit()
+
+    async with _officer_client(seeded_factory, officers[0]) as participant:
+        tasks = await participant.get("/api/v1/feedback/mine")
+        assert tasks.status_code == 200, tasks.text
+        assert tasks.json()[0]["expired"] is True
+        form = await participant.get(f"/api/v1/feedback/mine/{request_id}")
+        assert form.status_code == 410
+        assert "submission period has expired" in form.json()["detail"]
+        submission = await participant.post(
+            f"/api/v1/feedback/mine/{request_id}",
+            json={"answers": DEFAULT_ANSWERS},
+        )
+        assert submission.status_code == 410
 
 
 async def test_pt6_04_review_before_publication(
@@ -294,8 +429,11 @@ async def test_pt6_04_review_before_publication(
     course, officers = await _prepare(client, seeded_factory, reference)
     record = await _assign(client, course, officers[0])
     completed = await _complete(client, record["id"])
-    token = _token(completed["feedback"]["url"])
-    assert (await _submit_public(token, DEFAULT_ANSWERS)).status_code == 201
+    request_id = completed["feedback"]["request_id"]
+    submitted = await _submit_as_officer(
+        seeded_factory, officers[0], request_id
+    )
+    assert submitted.status_code == 201, submitted.text
 
     queue = await client.get(
         "/api/v1/feedback", params={"course_id": course["id"]}
@@ -324,7 +462,7 @@ async def test_pt6_04_review_before_publication(
     detail = await client.get(f"/api/v1/feedback/{response_id}")
     assert detail.status_code == 200, detail.text
     body = detail.json()
-    assert len(body["answers"]) == 4
+    assert len(body["answers"]) == 5
     assert body["history"] == []
     answer = next(
         entry for entry in body["answers"] if entry["question_id"] == "facilities"
@@ -341,8 +479,11 @@ async def test_pt6_05_publication_workflow_and_audit(
     course, officers = await _prepare(client, seeded_factory, reference)
     record = await _assign(client, course, officers[0])
     completed = await _complete(client, record["id"])
-    token = _token(completed["feedback"]["url"])
-    await _submit_public(token, DEFAULT_ANSWERS)
+    request_id = completed["feedback"]["request_id"]
+    submitted = await _submit_as_officer(
+        seeded_factory, officers[0], request_id
+    )
+    assert submitted.status_code == 201, submitted.text
 
     queue = await client.get("/api/v1/feedback", params={"course_id": course["id"]})
     response_id = queue.json()["items"][0]["id"]
@@ -372,6 +513,34 @@ async def test_pt6_05_publication_workflow_and_audit(
         "remarks_updated",
     ]
 
+    edited = await client.patch(
+        f"/api/v1/feedback/{response_id}/answers",
+        json={
+            "answers": [
+                dict(DEFAULT_ANSWERS[0], rating=3),
+                *DEFAULT_ANSWERS[1:],
+            ],
+            "comment": "Corrected the rating during administrative review.",
+        },
+    )
+    assert edited.status_code == 200, edited.text
+    edited_body = edited.json()
+    rating = next(
+        answer
+        for answer in edited_body["answers"]
+        if answer["question_id"] == "content_relevance"
+    )
+    assert rating["value"] == 3
+    assert [entry["action"] for entry in edited_body["history"]] == [
+        "review_started",
+        "remarks_updated",
+        "answers_edited",
+    ]
+    assert (
+        edited_body["history"][-1]["comment"]
+        == "Corrected the rating during administrative review."
+    )
+
     published = await client.post(
         f"/api/v1/feedback/{response_id}/publish",
         json={"comment": "Approved for the course report."},
@@ -384,6 +553,7 @@ async def test_pt6_05_publication_workflow_and_audit(
     assert [entry["action"] for entry in body["history"]] == [
         "review_started",
         "remarks_updated",
+        "answers_edited",
         "published",
     ]
     final = body["history"][-1]
@@ -409,7 +579,7 @@ async def test_pt6_05_publication_workflow_and_audit(
     assert filtered.json()["total"] == 1
 
 
-async def test_pt6_06_completion_reversal_revokes_link(
+async def test_pt6_06_completion_reversal_revokes_feedback_task(
     client: AsyncClient, seeded_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     await _login(client)
@@ -417,7 +587,7 @@ async def test_pt6_06_completion_reversal_revokes_link(
     course, officers = await _prepare(client, seeded_factory, reference)
     record = await _assign(client, course, officers[0])
     completed = await _complete(client, record["id"])
-    first_token = _token(completed["feedback"]["url"])
+    request_id = completed["feedback"]["request_id"]
 
     reversed_record = await _patch_attendance(
         client, record["id"], completion_status="incomplete"
@@ -427,8 +597,8 @@ async def test_pt6_06_completion_reversal_revokes_link(
     assert reversed_record.json()["completed_at"] is None
     assert reversed_record.json()["feedback"]["status"] == "revoked"
 
-    async with _anonymous() as anon:
-        revoked = await anon.get(f"/api/v1/public/feedback/{first_token}")
+    async with _officer_client(seeded_factory, officers[0]) as participant:
+        revoked = await participant.get(f"/api/v1/feedback/mine/{request_id}")
     assert revoked.status_code == 410
     assert "revoked" in revoked.json()["detail"]
 
@@ -438,19 +608,23 @@ async def test_pt6_06_completion_reversal_revokes_link(
     assert recommitted.status_code == 200, recommitted.text
     new_link = recommitted.json()["feedback"]
     assert new_link["status"] == "pending"
-    assert new_link["url"] is not None
-    second_token = _token(new_link["url"])
-    assert second_token != first_token
+    assert new_link["url"] is None
+    assert new_link["request_id"] == request_id
 
-    assert (await _submit_public(second_token, DEFAULT_ANSWERS)).status_code == 201
+    submitted = await _submit_as_officer(
+        seeded_factory, officers[0], request_id
+    )
+    assert submitted.status_code == 201, submitted.text
     blocked = await _patch_attendance(
         client, record["id"], completion_status="in_progress"
     )
     assert blocked.status_code == 409
     assert "already been submitted" in blocked.json()["detail"]
 
-    async with _anonymous() as anon:
-        still_submitted = await anon.get(f"/api/v1/public/feedback/{second_token}")
+    async with _officer_client(seeded_factory, officers[0]) as participant:
+        still_submitted = await participant.get(
+            f"/api/v1/feedback/mine/{request_id}"
+        )
     assert still_submitted.status_code == 410
 
 
@@ -534,7 +708,7 @@ async def test_pt6_07_verified_grades_and_officer_filter(
     assert no_match.json()["total"] == 0
 
 
-async def test_pt6_08_link_reissue_rotates_token(
+async def test_pt6_08_feedback_task_reissue_refreshes_deadline(
     client: AsyncClient, seeded_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     await _login(client)
@@ -542,21 +716,29 @@ async def test_pt6_08_link_reissue_rotates_token(
     course, officers = await _prepare(client, seeded_factory, reference)
     record = await _assign(client, course, officers[0])
     completed = await _complete(client, record["id"])
-    original_token = _token(completed["feedback"]["url"])
+    original_request_id = completed["feedback"]["request_id"]
+    original_expiry = datetime.fromisoformat(completed["feedback"]["expires_at"])
+    if original_expiry.tzinfo is None:
+        original_expiry = original_expiry.replace(tzinfo=UTC)
 
     reissued = await client.post(f"/api/v1/attendance/{record['id']}/feedback-link")
     assert reissued.status_code == 200, reissued.text
     assert reissued.json()["status"] == "pending"
-    rotated_token = _token(reissued.json()["url"])
-    assert rotated_token != original_token
+    assert reissued.json()["url"] is None
+    assert reissued.json()["request_id"] == original_request_id
+    refreshed_expiry = datetime.fromisoformat(reissued.json()["expires_at"])
+    if refreshed_expiry.tzinfo is None:
+        refreshed_expiry = refreshed_expiry.replace(tzinfo=UTC)
+    assert refreshed_expiry >= original_expiry
 
-    async with _anonymous() as anon:
-        stale = await anon.get(f"/api/v1/public/feedback/{original_token}")
-        fresh = await anon.get(f"/api/v1/public/feedback/{rotated_token}")
-    assert stale.status_code == 404
-    assert fresh.status_code == 200
-
-    await _submit_public(rotated_token, DEFAULT_ANSWERS)
+    form = await _get_officer_form(
+        seeded_factory, officers[0], original_request_id
+    )
+    assert form.status_code == 200, form.text
+    submitted = await _submit_as_officer(
+        seeded_factory, officers[0], original_request_id
+    )
+    assert submitted.status_code == 201, submitted.text
     blocked = await client.post(
         f"/api/v1/attendance/{record['id']}/feedback-link"
     )
@@ -580,8 +762,11 @@ async def test_pt6_09_assessment_permissions(
     course, officers = await _prepare(client, seeded_factory, reference)
     record = await _assign(client, course, officers[0])
     completed = await _complete(client, record["id"])
-    token = _token(completed["feedback"]["url"])
-    await _submit_public(token, DEFAULT_ANSWERS)
+    request_id = completed["feedback"]["request_id"]
+    submitted = await _submit_as_officer(
+        seeded_factory, officers[0], request_id
+    )
+    assert submitted.status_code == 201, submitted.text
     queue = await client.get("/api/v1/feedback", params={"course_id": course["id"]})
     response_id = queue.json()["items"][0]["id"]
 
@@ -601,29 +786,43 @@ async def test_pt6_09_assessment_permissions(
     )
     assert trainer_publish_denied.status_code == 403
     assert "System Administrator" in trainer_publish_denied.json()["detail"]
+    trainer_edit_denied = await client.patch(
+        f"/api/v1/feedback/{response_id}/answers",
+        json={
+            "answers": DEFAULT_ANSWERS,
+            "comment": "Trainer should not edit participant answers.",
+        },
+    )
+    assert trainer_edit_denied.status_code == 403
     grade_denied = await client.put(
         f"/api/v1/course-grades/{record['assignment_id']}",
         json={"grade": "pass", "remarks": "Trainer entry"},
     )
     assert grade_denied.status_code == 403
 
-    officer_password = "Officer@2026x"
-    await make_user(
-        email="participant@ocms.example.com",
-        password=officer_password,
-        role_code="officer",
-    )
-    await _login(client, "participant@ocms.example.com", officer_password)
-    assert (await client.get("/api/v1/attendance")).status_code == 200
-    assert (await client.get("/api/v1/feedback")).status_code == 200
-    assert (
-        await _patch_attendance(client, record["id"], attendance_status="absent")
-    ).status_code == 403
-    assert (
-        await client.post(
-            f"/api/v1/feedback/{response_id}/publish", json={"comment": "No."}
+    async with _officer_client(seeded_factory, officers[1]) as participant:
+        assert (await participant.get("/api/v1/attendance")).status_code == 200
+        assert (await participant.get("/api/v1/feedback")).json()["total"] == 0
+        assert (await participant.get("/api/v1/feedback/mine")).json() == []
+        not_owners_task = await participant.get(
+            f"/api/v1/feedback/mine/{request_id}"
         )
-    ).status_code == 403
+        assert not_owners_task.status_code == 404
+        hidden_submission = await participant.get(
+            f"/api/v1/feedback/{response_id}"
+        )
+        assert hidden_submission.status_code == 404
+        assert (
+            await _patch_attendance(
+                participant, record["id"], attendance_status="absent"
+            )
+        ).status_code == 403
+        assert (
+            await participant.post(
+                f"/api/v1/feedback/{response_id}/publish",
+                json={"comment": "No."},
+            )
+        ).status_code == 403
 
     audit_password = "Audit@2026xxx"
     await make_user(
@@ -738,9 +937,13 @@ async def test_pt6_10_template_versioning_and_validation(
 
     record_one = await _assign(client, course, officers[0])
     completed_one = await _complete(client, record_one["id"])
-    token_one = _token(completed_one["feedback"]["url"])
-    async with _anonymous() as anon:
-        form_one = await anon.get(f"/api/v1/public/feedback/{token_one}")
+    async with _officer_client(
+        seeded_factory, officers[0]
+    ) as participant:
+        form_one = await participant.get(
+            f"/api/v1/feedback/mine/{completed_one['feedback']['request_id']}"
+        )
+    assert form_one.status_code == 200, form_one.text
     assert form_one.json()["template_title"] == "Pilot instrument v1"
 
     second = await client.post(
@@ -766,7 +969,11 @@ async def test_pt6_10_template_versioning_and_validation(
 
     record_two = await _assign(client, course, officers[1])
     completed_two = await _complete(client, record_two["id"])
-    token_two = _token(completed_two["feedback"]["url"])
-    async with _anonymous() as anon:
-        form_two = await anon.get(f"/api/v1/public/feedback/{token_two}")
+    async with _officer_client(
+        seeded_factory, officers[1]
+    ) as participant:
+        form_two = await participant.get(
+            f"/api/v1/feedback/mine/{completed_two['feedback']['request_id']}"
+        )
+    assert form_two.status_code == 200, form_two.text
     assert form_two.json()["template_title"] == "Pilot instrument v2"

@@ -57,7 +57,6 @@ class Settings(BaseSettings):
     two_factor_required_roles: str = ""
 
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
-    public_base_url: str = "http://localhost:5173"
     # Command-day boundaries (nomination windows, postings, promotions) follow
     # this zone; stored timestamps stay in UTC.
     business_timezone: str = "Africa/Lagos"

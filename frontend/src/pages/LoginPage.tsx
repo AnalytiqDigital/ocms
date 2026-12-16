@@ -21,25 +21,20 @@ import { useAuth } from '@/context/AuthContext'
 import { ApiError } from '@/lib/api'
 
 interface LoginFormState {
-  email: string
+  identifier: string
   password: string
 }
 
 interface FormErrors {
-  email?: string
+  identifier?: string
   password?: string
 }
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-
 function validate(form: LoginFormState): FormErrors {
   const errors: FormErrors = {}
-  const email = form.email.trim()
 
-  if (email.length === 0) {
-    errors.email = 'Enter your service email address.'
-  } else if (!EMAIL_PATTERN.test(email)) {
-    errors.email = 'Enter a valid email address.'
+  if (form.identifier.trim().length === 0) {
+    errors.identifier = 'Enter your email address or Force Number.'
   }
 
   if (form.password.length === 0) {
@@ -75,7 +70,10 @@ export function LoginPage() {
   const location = useLocation()
   const redirectTo = getRedirectPath(location.state)
 
-  const [form, setForm] = useState<LoginFormState>({ email: '', password: '' })
+  const [form, setForm] = useState<LoginFormState>({
+    identifier: '',
+    password: '',
+  })
   const [errors, setErrors] = useState<FormErrors>({})
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -98,10 +96,12 @@ export function LoginPage() {
 
     setIsSubmitting(true)
     try {
-      const outcome = await login({
-        email: form.email.trim(),
-        password: form.password,
-      })
+      const identifier = form.identifier.trim()
+      const outcome = await login(
+        identifier.includes('@')
+          ? { email: identifier, password: form.password }
+          : { service_number: identifier, password: form.password },
+      )
       if (outcome.twoFactorRequired) {
         setCode('')
       }
@@ -244,8 +244,8 @@ export function LoginPage() {
               noValidate
             >
               <div>
-                <label htmlFor="email" className="ocms-label">
-                  Email address
+                <label htmlFor="identifier" className="ocms-label">
+                  Email address or Force Number
                 </label>
                 <div className="relative">
                   <Mail
@@ -253,32 +253,37 @@ export function LoginPage() {
                     aria-hidden="true"
                   />
                   <input
-                    id="email"
-                    name="email"
-                    type="email"
-                    autoComplete="email"
+                    id="identifier"
+                    name="identifier"
+                    type="text"
+                    autoComplete="username"
                     autoFocus
                     disabled={isSubmitting}
-                    value={form.email}
+                    value={form.identifier}
                     onChange={(event) => {
                       setForm((current) => ({
                         ...current,
-                        email: event.target.value,
+                        identifier: event.target.value,
                       }))
-                      setErrors((current) => ({ ...current, email: undefined }))
+                      setErrors((current) => ({
+                        ...current,
+                        identifier: undefined,
+                      }))
                     }}
-                    aria-invalid={errors.email !== undefined}
-                    aria-describedby={errors.email ? 'email-error' : undefined}
-                    className={`ocms-input pl-10 ${errors.email ? 'ocms-input-invalid' : ''}`}
-                    placeholder="name@unit.mil.ng"
+                    aria-invalid={errors.identifier !== undefined}
+                    aria-describedby={
+                      errors.identifier ? 'identifier-error' : undefined
+                    }
+                    className={`ocms-input pl-10 ${errors.identifier ? 'ocms-input-invalid' : ''}`}
+                    placeholder="name@unit.mil.ng or Force Number"
                   />
                 </div>
-                {errors.email ? (
+                {errors.identifier ? (
                   <p
-                    id="email-error"
+                    id="identifier-error"
                     className="mt-1.5 text-xs font-medium text-red-600"
                   >
-                    {errors.email}
+                    {errors.identifier}
                   </p>
                 ) : null}
               </div>

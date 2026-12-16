@@ -34,6 +34,7 @@ FEEDBACK_RESPONSE_STATUSES = ("submitted", "under_review", "published")
 FEEDBACK_PUBLICATION_ACTIONS = (
     "review_started",
     "remarks_updated",
+    "answers_edited",
     "published",
 )
 FEEDBACK_QUESTION_TYPES = ("rating", "text", "choice")

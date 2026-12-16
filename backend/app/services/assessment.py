@@ -13,7 +13,6 @@ from sqlalchemy.orm import selectinload
 
 from app.core.cache import invalidate_officer_eligibility
 from app.core.clock import local_today, to_local
-from app.core.config import get_settings
 from app.models.assessment import (
     CourseAttendance,
     CourseGrade,
@@ -37,6 +36,7 @@ from app.schemas.assessment import (
     CourseGradeListResponse,
     CourseGradeRead,
     FeedbackActionInput,
+    FeedbackAnswersUpdateInput,
     FeedbackAnswerRead,
     FeedbackLinkRead,
     FeedbackListResponse,
@@ -55,14 +55,12 @@ from app.schemas.assessment import (
     PublicFeedbackQuestion,
     PublicFeedbackReceipt,
     PublicFeedbackSubmission,
+    OfficerFeedbackTaskRead,
 )
 from app.schemas.courses import CourseBrief
 from app.schemas.personnel import OfficerSummary
 from app.services.courses import CourseNotFound
 from app.services.system_settings import get_feedback_defaults
-from app.services.system_settings import get_feedback_defaults
-
-settings = get_settings()
 
 GRADABLE_COMPLETION_STATUSES = frozenset({"completed", "incomplete"})
 COMPLETED_GRADES = frozenset({"distinction", "merit", "pass"})
@@ -126,6 +124,7 @@ class FeedbackFilters:
     status: str | None = None
     course_id: uuid.UUID | None = None
     q: str | None = None
+    officer_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,25 +150,15 @@ def _actor_roles(actor: User) -> str:
     return ", ".join(sorted(role.name for role in actor.roles))
 
 
-def feedback_url(token: uuid.UUID) -> str:
-    return f"{settings.public_base_url.rstrip('/')}/feedback/submit/{token}"
-
-
 def _link_read(request: FeedbackRequest | None) -> FeedbackLinkRead | None:
     if request is None:
         return None
-    expires_at = _as_aware(request.expires_at)
-    is_live = (
-        request.status == PENDING
-        and expires_at is not None
-        and expires_at > datetime.now(UTC)
-    )
     return FeedbackLinkRead(
         request_id=request.id,
         status=request.status,
         expires_at=request.expires_at,
         used_at=request.used_at,
-        url=feedback_url(request.token) if is_live else None,
+        url=None,
     )
 
 
@@ -777,16 +766,26 @@ def _publication_read(row: FeedbackPublicationRecord) -> FeedbackPublicationRead
 
 def feedback_response_detail(row: FeedbackResponse) -> FeedbackResponseDetail:
     base = _response_read(row)
+    answers_by_question = {
+        str(answer.get("question_id", "")): answer for answer in row.answers
+    }
+    questions_by_id = {
+        str(question.get("id", "")): question for question in row.template.questions
+    }
     return FeedbackResponseDetail(
         **base.model_dump(),
         answers=[
             FeedbackAnswerRead(
-                question_id=str(answer.get("question_id", "")),
-                prompt=str(answer.get("prompt", "")),
-                type=FeedbackQuestionType(str(answer.get("type", "text"))),
-                value=answer.get("value"),
+                question_id=question_id,
+                prompt=str(question.get("prompt", "")),
+                type=FeedbackQuestionType(str(question.get("type", "text"))),
+                value=answers_by_question.get(question_id, {}).get("value"),
+                required=bool(question.get("required", False)),
+                scale_min=int(question.get("scale_min", 1) or 1),
+                scale_max=int(question.get("scale_max", 5) or 5),
+                options=[str(option) for option in question.get("options", [])],
             )
-            for answer in row.answers
+            for question_id, question in questions_by_id.items()
         ],
         history=[_publication_read(entry) for entry in row.publication_records],
     )
@@ -850,6 +849,13 @@ async def list_feedback(
         )
         statement = statement.where(
             FeedbackResponse.course_id == filters.course_id
+        )
+    if filters.officer_id is not None:
+        count_statement = count_statement.where(
+            FeedbackResponse.officer_id == filters.officer_id
+        )
+        statement = statement.where(
+            FeedbackResponse.officer_id == filters.officer_id
         )
     if filters.status:
         statement = statement.where(FeedbackResponse.status == filters.status)
@@ -958,6 +964,47 @@ async def update_feedback_remarks(
     return feedback_response_detail(refreshed)
 
 
+async def update_feedback_answers(
+    session: AsyncSession,
+    response_id: uuid.UUID,
+    payload: FeedbackAnswersUpdateInput,
+    *,
+    actor: User,
+) -> FeedbackResponseDetail:
+    row = await get_feedback_response(session, response_id)
+    if row.status != UNDER_REVIEW:
+        raise FeedbackTransitionError(
+            "Feedback answers can only be edited while the submission is under review."
+        )
+
+    updated_answers = _validate_answers(row.template.questions, payload.answers)
+    current_values = {
+        str(answer.get("question_id", "")): answer.get("value")
+        for answer in row.answers
+    }
+    updated_values = {
+        str(answer.get("question_id", "")): answer.get("value")
+        for answer in updated_answers
+    }
+    if current_values == updated_values:
+        raise AssessmentValidationError("Change at least one answer before saving.")
+
+    now = datetime.now(UTC)
+    row.answers = updated_answers
+    row.reviewed_by_id = actor.id
+    row.reviewed_at = now
+    await _append_publication(
+        session,
+        row,
+        action="answers_edited",
+        actor=actor,
+        comment=payload.comment,
+    )
+    await session.commit()
+    refreshed = await get_feedback_response(session, response_id)
+    return feedback_response_detail(refreshed)
+
+
 async def publish_feedback(
     session: AsyncSession,
     response_id: uuid.UUID,
@@ -988,42 +1035,48 @@ async def publish_feedback(
     return feedback_response_detail(refreshed)
 
 
-async def _request_by_token(
-    session: AsyncSession, token: uuid.UUID
+async def _request_by_id(
+    session: AsyncSession,
+    request_id: uuid.UUID,
+    officer_id: uuid.UUID,
 ) -> FeedbackRequest:
     request = await session.scalar(
         select(FeedbackRequest)
-        .where(FeedbackRequest.token == token)
+        .where(
+            FeedbackRequest.id == request_id,
+            FeedbackRequest.officer_id == officer_id,
+        )
         .options(
             selectinload(FeedbackRequest.course),
             selectinload(FeedbackRequest.officer),
             selectinload(FeedbackRequest.template),
             selectinload(FeedbackRequest.attendance),
+            selectinload(FeedbackRequest.response),
         )
         .execution_options(populate_existing=True)
     )
     if request is None:
-        raise FeedbackLinkNotFound("This feedback link is not valid.")
+        raise FeedbackLinkNotFound("Feedback request not found.")
     return request
 
 
-def _guard_public_request(request: FeedbackRequest) -> None:
+def _guard_feedback_request(request: FeedbackRequest) -> None:
     if request.status == SUBMITTED or request.used_at is not None:
         raise FeedbackLinkUnavailable(
-            "This feedback link has already been used."
+            "Feedback for this course has already been submitted."
         )
     if request.status == REVOKED:
-        raise FeedbackLinkUnavailable("This feedback link has been revoked.")
+        raise FeedbackLinkUnavailable("This feedback request has been revoked.")
     expires_at = _as_aware(request.expires_at)
     if expires_at is not None and expires_at <= datetime.now(UTC):
-        raise FeedbackLinkUnavailable("This feedback link has expired.")
+        raise FeedbackLinkUnavailable("The feedback submission period has expired.")
 
 
 def _public_question(question: dict[str, object]) -> PublicFeedbackQuestion:
     return PublicFeedbackQuestion.model_validate(question)
 
 
-def public_feedback_form(request: FeedbackRequest) -> PublicFeedbackForm:
+def _feedback_form(request: FeedbackRequest) -> PublicFeedbackForm:
     template = request.template
     return PublicFeedbackForm(
         course_code=request.course.code,
@@ -1038,12 +1091,49 @@ def public_feedback_form(request: FeedbackRequest) -> PublicFeedbackForm:
     )
 
 
-async def get_public_feedback_form(
-    session: AsyncSession, token: uuid.UUID
+async def list_officer_feedback(
+    session: AsyncSession, officer_id: uuid.UUID
+) -> list[OfficerFeedbackTaskRead]:
+    requests = (
+        await session.scalars(
+            select(FeedbackRequest)
+            .where(FeedbackRequest.officer_id == officer_id)
+            .options(
+                selectinload(FeedbackRequest.course),
+                selectinload(FeedbackRequest.template),
+                selectinload(FeedbackRequest.response),
+            )
+            .order_by(FeedbackRequest.created_at.desc())
+        )
+    ).all()
+    now = datetime.now(UTC)
+    return [
+        OfficerFeedbackTaskRead(
+            request_id=request.id,
+            course=CourseBrief.model_validate(request.course),
+            template_title=request.template.title,
+            status=request.status,
+            expires_at=request.expires_at,
+            submitted_at=request.response.submitted_at
+            if request.response is not None
+            else None,
+            expired=(
+                request.status == PENDING
+                and (_as_aware(request.expires_at) or now) <= now
+            ),
+        )
+        for request in requests
+    ]
+
+
+async def get_officer_feedback_form(
+    session: AsyncSession,
+    request_id: uuid.UUID,
+    officer_id: uuid.UUID,
 ) -> PublicFeedbackForm:
-    request = await _request_by_token(session, token)
-    _guard_public_request(request)
-    return public_feedback_form(request)
+    request = await _request_by_id(session, request_id, officer_id)
+    _guard_feedback_request(request)
+    return _feedback_form(request)
 
 
 def _validate_answers(
@@ -1065,29 +1155,37 @@ def _validate_answers(
             )
         seen.add(answer.question_id)
         question_type = str(question["type"])
+        required = bool(question.get("required"))
         if question_type == "rating":
             if answer.rating is None:
-                raise FeedbackSubmissionError(
-                    f"A rating is required for '{question['prompt']}'."
-                )
-            low = int(question.get("scale_min", 1) or 1)
-            high = int(question.get("scale_max", 5) or 5)
-            if not low <= answer.rating <= high:
-                raise FeedbackSubmissionError(
-                    f"The rating for '{question['prompt']}' must be between "
-                    f"{low} and {high}."
-                )
-            value: object = answer.rating
+                if required:
+                    raise FeedbackSubmissionError(
+                        f"A rating is required for '{question['prompt']}'."
+                    )
+                value: object = None
+            else:
+                low = int(question.get("scale_min", 1) or 1)
+                high = int(question.get("scale_max", 5) or 5)
+                if not low <= answer.rating <= high:
+                    raise FeedbackSubmissionError(
+                        f"The rating for '{question['prompt']}' must be between "
+                        f"{low} and {high}."
+                    )
+                value = answer.rating
         elif question_type == "choice":
             options = [str(option) for option in question.get("options", [])]
-            if not answer.choice or answer.choice not in options:
+            if not answer.choice and required:
                 raise FeedbackSubmissionError(
                     f"Select one of the listed options for '{question['prompt']}'."
                 )
-            value = answer.choice
+            if answer.choice and answer.choice not in options:
+                raise FeedbackSubmissionError(
+                    f"Select one of the listed options for '{question['prompt']}'."
+                )
+            value = answer.choice or None
         else:
             text = (answer.text or "").strip()
-            if question.get("required") and not text:
+            if required and not text:
                 raise FeedbackSubmissionError(
                     f"A response is required for '{question['prompt']}'."
                 )
@@ -1113,13 +1211,14 @@ def _validate_answers(
     return stored
 
 
-async def submit_public_feedback(
+async def submit_officer_feedback(
     session: AsyncSession,
-    token: uuid.UUID,
+    request_id: uuid.UUID,
+    officer_id: uuid.UUID,
     payload: PublicFeedbackSubmission,
 ) -> PublicFeedbackReceipt:
-    request = await _request_by_token(session, token)
-    _guard_public_request(request)
+    request = await _request_by_id(session, request_id, officer_id)
+    _guard_feedback_request(request)
 
     stored = _validate_answers(request.template.questions, payload.answers)
     now = datetime.now(UTC)
@@ -1141,7 +1240,7 @@ async def submit_public_feedback(
     except IntegrityError as exc:
         await session.rollback()
         raise AssessmentConflict(
-            "This feedback has already been submitted."
+            "Feedback for this course has already been submitted."
         ) from exc
     return PublicFeedbackReceipt(
         message="Your feedback has been submitted for administrative review.",

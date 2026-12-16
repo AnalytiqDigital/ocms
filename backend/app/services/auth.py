@@ -7,12 +7,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
+from app.core.permissions import RoleCode
 from app.core.security import (
     create_access_token,
     create_challenge_token,
     verify_password_with_timing_guard,
 )
 from app.models.rbac import Role
+from app.models.personnel import Officer
 from app.models.user import User
 from app.schemas.auth import TokenResponse
 from app.schemas.user import UserRead
@@ -49,6 +51,34 @@ async def authenticate_user(session: AsyncSession, email: str, password: str) ->
     if not user.is_active:
         return None
     return user
+
+
+async def authenticate_officer(
+    session: AsyncSession, service_number: str, password: str
+) -> User | None:
+    """Authenticate an officer account using its Force Number and password."""
+    user = await session.scalar(
+        select(User)
+        .where(
+            func.upper(User.service_number) == service_number.strip().upper(),
+            User.deleted_at.is_(None),
+        )
+        .options(_user_load_options())
+    )
+    if user is None:
+        verify_password_with_timing_guard(password, None)
+        return None
+    if not verify_password_with_timing_guard(password, user.password_hash):
+        return None
+    if not user.is_active or RoleCode.OFFICER.value not in user.role_codes:
+        return None
+    linked_officer = await session.scalar(
+        select(Officer.id).where(
+            Officer.user_id == user.id,
+            Officer.is_active.is_(True),
+        )
+    )
+    return user if linked_officer is not None else None
 
 
 async def record_login(
@@ -100,6 +130,7 @@ def requires_two_factor(user: User) -> bool:
 
 
 __all__ = [
+    "authenticate_officer",
     "authenticate_user",
     "get_user_by_email",
     "issue_challenge",

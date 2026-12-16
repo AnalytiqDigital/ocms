@@ -3,14 +3,37 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field
+import re
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.schemas.user import UserRead
 
 
 class LoginRequest(BaseModel):
-    email: EmailStr
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr | None = None
+    service_number: str | None = Field(default=None, min_length=3, max_length=50)
     password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("service_number")
+    @classmethod
+    def normalize_service_number(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = " ".join(value.split()).upper()
+        if not re.fullmatch(r"[A-Z0-9][A-Z0-9/-]{2,49}", cleaned):
+            raise ValueError(
+                "Force Number may only contain letters, digits, slashes, and hyphens."
+            )
+        return cleaned
+
+    @model_validator(mode="after")
+    def require_one_login_identifier(self) -> "LoginRequest":
+        if (self.email is None) == (self.service_number is None):
+            raise ValueError("Provide either an email address or a Force Number.")
+        return self
 
 
 class TokenResponse(BaseModel):

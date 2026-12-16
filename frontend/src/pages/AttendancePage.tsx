@@ -8,7 +8,6 @@ import {
   ChevronRight,
   ClipboardList,
   Clock,
-  Copy,
   LoaderCircle,
   MessageSquareText,
   RefreshCw,
@@ -46,7 +45,6 @@ import type {
   AttendanceStatus,
   CompletionStatus,
   CourseGrade,
-  FeedbackLink,
 } from '@/types/assessment'
 
 const PAGE_SIZE = 20
@@ -127,7 +125,6 @@ export function AttendancePage() {
     null,
   )
 
-  const [copiedId, setCopiedId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [reissuingId, setReissuingId] = useState<string | null>(null)
 
@@ -278,14 +275,6 @@ export function AttendancePage() {
     return () => controller.abort()
   }, [courseId])
 
-  useEffect(() => {
-    if (copiedId === null) {
-      return
-    }
-    const timer = window.setTimeout(() => setCopiedId(null), 2500)
-    return () => window.clearTimeout(timer)
-  }, [copiedId])
-
   const selectedCourse =
     overview?.find((entry) => entry.course.id === courseId) ?? null
 
@@ -404,19 +393,6 @@ export function AttendancePage() {
     setRefreshToken((token) => token + 1)
   }
 
-  async function handleCopy(record: AttendanceRecord, link: FeedbackLink) {
-    if (!link.url) return
-    setActionError(null)
-    try {
-      await navigator.clipboard.writeText(link.url)
-      setCopiedId(record.id)
-    } catch {
-      setActionError(
-        'The secure link could not be copied. Use the link text to copy it manually.',
-      )
-    }
-  }
-
   async function handleReissue(record: AttendanceRecord) {
     setReissuingId(record.id)
     setActionError(null)
@@ -440,7 +416,7 @@ export function AttendancePage() {
       <PageHeader
         eyebrow="Training operations"
         title="Attendance register"
-        description="Mark participation and completion for every officer on a course roster. Completing a course issues a secure, single-use feedback link and enables verified grading."
+        description="Mark participation and completion for every officer on a course roster. Completing a course opens a time-limited feedback task in that officer’s signed-in portal and enables verified grading."
         actions={
           <Link
             to="/course-assignments"
@@ -801,11 +777,7 @@ export function AttendancePage() {
                             <FeedbackLinkCell
                               record={record}
                               canManage={canManageFeedback}
-                              copied={copiedId === record.id}
                               reissuing={reissuingId === record.id}
-                              onCopy={() =>
-                                link ? handleCopy(record, link) : undefined
-                              }
                               onReissue={() => handleReissue(record)}
                             />
                           </td>
@@ -941,18 +913,14 @@ export function AttendancePage() {
 interface FeedbackLinkCellProps {
   record: AttendanceRecord
   canManage: boolean
-  copied: boolean
   reissuing: boolean
-  onCopy: () => void
   onReissue: () => void
 }
 
 function FeedbackLinkCell({
   record,
   canManage,
-  copied,
   reissuing,
-  onCopy,
   onReissue,
 }: FeedbackLinkCellProps) {
   const link = record.feedback
@@ -968,40 +936,25 @@ function FeedbackLinkCell({
   return (
     <div className="flex flex-col items-start gap-1">
       <FeedbackRequestBadge status={link.status} />
-      {link.status === 'pending' && link.url ? (
+      {link.status === 'pending' && canManage ? (
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={onCopy}
-            title={link.url}
-            className="inline-flex items-center gap-1 text-[11px] font-semibold text-forest-800 hover:text-forest-900"
+            onClick={onReissue}
+            disabled={reissuing}
+            title="Restart the officer's feedback window"
+            className="inline-flex items-center gap-1 text-[11px] text-ink-500 hover:text-forest-800 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {copied ? (
-              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+            {reissuing ? (
+              <LoaderCircle
+                className="h-3.5 w-3.5 animate-spin"
+                aria-hidden="true"
+              />
             ) : (
-              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             )}
-            {copied ? 'Copied' : 'Copy link'}
+            Restart window
           </button>
-          {canManage ? (
-            <button
-              type="button"
-              onClick={onReissue}
-              disabled={reissuing}
-              title="Rotate the token and issue a new link"
-              className="inline-flex items-center gap-1 text-[11px] text-ink-500 hover:text-forest-800 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {reissuing ? (
-                <LoaderCircle
-                  className="h-3.5 w-3.5 animate-spin"
-                  aria-hidden="true"
-                />
-              ) : (
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              Reissue
-            </button>
-          ) : null}
         </div>
       ) : null}
       {link.status === 'pending' ? (

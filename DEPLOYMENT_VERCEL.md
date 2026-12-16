@@ -253,7 +253,6 @@ Development):
 | `JWT_SECRET_KEY` | 48+ random characters — generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
 | `ENVIRONMENT` | `production` |
 | `CORS_ORIGINS` | `https://ocms-web.vercel.app` (your frontend URL from step 5) |
-| `PUBLIC_BASE_URL` | `https://ocms-web.vercel.app` (used in public feedback links) |
 | `SESSION_COOKIE_SAMESITE` | `none` — required only when the two projects are separate sites |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `30` (raise to `480` if testers keep getting signed out) |
 
@@ -336,7 +335,7 @@ API URL:
 
 1. Deploy the API (step 4) → note `https://ocms-api.vercel.app`.
 2. Deploy the web app with `VITE_API_BASE_URL` (step 5) → note `https://ocms-web.vercel.app`.
-3. Set `CORS_ORIGINS` and `PUBLIC_BASE_URL` on the API project to the web URL.
+3. Set `CORS_ORIGINS` on the API project to the web URL.
 4. Redeploy the API (`npx vercel@latest --prod`).
 
 Rules for `CORS_ORIGINS`:
@@ -370,7 +369,9 @@ Then, in a browser:
 2. Sign in with the Super Admin from step 3.
 3. Dashboard loads with the 30-day course window; Officers, Courses, Nominations,
    Attendance, Reports, and System Activity all open without console errors.
-4. Open a feedback link from an assignment; it uses `PUBLIC_BASE_URL`.
+4. Mark an officer's course completion, then sign in with that officer's Force
+   Number and password and submit the task from the Feedback page before its
+   configured deadline.
 
 API docs are public at `https://ocms-api.vercel.app/docs`. That is convenient for
 testing and worth switching off (`docs_url=None`) before the system holds anything
@@ -424,7 +425,6 @@ Set on the **API** project (`backend/`):
 | `JWT_SECRET_KEY` | yes | ≥32 chars; different per environment; rotating it signs everyone out |
 | `ENVIRONMENT` | yes | `production` → Secure cookies, no debug |
 | `CORS_ORIGINS` | yes | comma-separated browser origins allowed to call the API |
-| `PUBLIC_BASE_URL` | yes | origin used to build public feedback links |
 | `SESSION_COOKIE_SAMESITE` | cross-site only | `none` for two separate `*.vercel.app` projects |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | optional | default `30`, max `480` |
 | `DEBUG` | optional | keep `false` |
@@ -467,17 +467,12 @@ Set on the **web** project (`frontend/`):
 
 ---
 
-## Office LAN feedback links
+## Authenticated officer feedback on the office LAN
 
-The public participant feedback form works without an OCMS login. When attendance
-is marked complete, OCMS creates a personal, single-use, expiring link. Set
-`PUBLIC_BASE_URL` to the **web app's address as opened by participants**, not
-`localhost` and not the API address. For example:
-
-```text
-PUBLIC_BASE_URL=https://ocms.office.local
-CORS_ORIGINS=https://ocms.office.local
-```
+When course completion is recorded, OCMS creates a timed feedback task for the
+linked officer account. The officer signs in with their Force Number and
+password, opens Feedback, and submits before the configured deadline. There are
+no anonymous bearer links or `PUBLIC_BASE_URL` setting for feedback submission.
 
 For a separate API host, build the frontend with its LAN API address:
 
@@ -486,23 +481,19 @@ VITE_API_BASE_URL=https://ocms-api.office.local/api/v1
 ```
 
 Use stable office DNS names where possible, or reserve static LAN IP addresses.
-The DNS name/IP, frontend build setting, API CORS origin, and `PUBLIC_BASE_URL`
-must match the actual addresses that staff and course participants can reach.
-Do not use `localhost` for shared links: it points to each participant's own
-device. If the web app and API share an origin behind a reverse proxy, the
+The frontend build setting and API CORS origin must match the addresses staff
+can reach. If the web app and API share an origin behind a reverse proxy, the
 frontend can keep the default `/api/v1` API base and CORS should allow that web
 origin. Configure the proxy to send `/api/v1/*` to FastAPI and serve the
-frontend's `index.html` for the `/feedback/submit/<token>` route, so opening a
-copied link directly still loads the React form.
+frontend's `index.html` for client-side application routes, including direct
+navigation to the sign-in and officer feedback pages.
 
 The office firewall must allow client devices to reach the web app and API.
-Links only work for people on the office LAN unless the server is also made
-reachable through an approved VPN or secure external access path. Feedback links
-are bearer tokens, so protect them with HTTPS, use private network access, and
-avoid sending them through untrusted channels. For IP-based access, configure a
-trusted TLS certificate whose subject alternative name includes that IP; an
-internal DNS name with a certificate from the office's trusted certificate
-authority is usually easier to maintain.
+The system is available only to people on the office LAN unless the server is
+also made reachable through an approved VPN or secure external access path. For
+IP-based access, configure a trusted TLS certificate whose subject alternative
+name includes that IP; an internal DNS name with a certificate from the
+office's trusted certificate authority is usually easier to maintain.
 
 ---
 

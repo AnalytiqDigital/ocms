@@ -18,6 +18,7 @@ export type FeedbackQuestionType = 'rating' | 'text' | 'choice'
 export type FeedbackPublicationAction =
   | 'review_started'
   | 'remarks_updated'
+  | 'answers_edited'
   | 'published'
 
 export type CourseGradeValue =
@@ -167,7 +168,7 @@ export interface FeedbackTemplateCreateInput {
   questions: FeedbackQuestion[]
 }
 
-export interface PublicFeedbackForm {
+export interface OfficerFeedbackForm {
   course_code: string
   course_title: string
   officer_name: string
@@ -177,14 +178,24 @@ export interface PublicFeedbackForm {
   expires_at: string
 }
 
-export interface PublicFeedbackAnswer {
+export interface OfficerFeedbackTask {
+  request_id: string
+  course: CourseBrief
+  template_title: string
+  status: FeedbackRequestStatus
+  expires_at: string
+  submitted_at: string | null
+  expired: boolean
+}
+
+export interface FeedbackAnswerInput {
   question_id: string
   rating?: number
   text?: string
   choice?: string
 }
 
-export interface PublicFeedbackReceipt {
+export interface FeedbackSubmissionReceipt {
   message: string
   submitted_at: string
 }
@@ -194,6 +205,10 @@ export interface FeedbackAnswer {
   prompt: string
   type: FeedbackQuestionType
   value: string | number | null
+  required: boolean
+  scale_min: number
+  scale_max: number
+  options: string[]
 }
 
 export interface FeedbackPublication {

@@ -32,6 +32,7 @@ from app.schemas.auth import (
 from app.schemas.user import UserRead
 from app.services import two_factor as two_factor_service
 from app.services.auth import (
+    authenticate_officer,
     authenticate_user,
     issue_challenge,
     issue_token_response,
@@ -121,7 +122,15 @@ async def login(
     response: Response,
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> TokenResponse | TwoFactorRequired:
-    user = await authenticate_user(session, str(payload.email), payload.password)
+    if payload.service_number is not None:
+        user = await authenticate_officer(
+            session, payload.service_number, payload.password
+        )
+    else:
+        assert payload.email is not None
+        user = await authenticate_user(
+            session, str(payload.email), payload.password
+        )
     if user is None:
         raise _INVALID_CREDENTIALS
 

@@ -12,14 +12,12 @@ import {
   formatAnswerValue,
   formatGradeScore,
   gradeIsRecordable,
-  isFeedbackLinkLive,
   normaliseRemarks,
 } from '@/lib/assessment'
 import type {
   AttendanceStatus,
   CompletionStatus,
   CourseGradeValue,
-  FeedbackLink,
   FeedbackRequestStatus,
   FeedbackResponseStatus,
 } from '@/types/assessment'
@@ -119,27 +117,6 @@ describe('assessment status presentation', () => {
     for (const grade of grades) {
       expect(GRADE_LABELS[grade]).toBeTruthy()
     }
-  })
-})
-
-describe('feedback link helpers (PT-6.02, PT-6.08)', () => {
-  function link(patch: Partial<FeedbackLink>): FeedbackLink {
-    return {
-      request_id: 'request-1',
-      status: 'pending',
-      expires_at: '2026-11-19T10:00:00Z',
-      used_at: null,
-      url: 'https://ocms.local/feedback/submit/token-1',
-      ...patch,
-    }
-  }
-
-  it('treats only an open request with a URL as live', () => {
-    expect(isFeedbackLinkLive(link({}))).toBe(true)
-    expect(isFeedbackLinkLive(link({ url: null }))).toBe(false)
-    expect(isFeedbackLinkLive(link({ status: 'submitted' }))).toBe(false)
-    expect(isFeedbackLinkLive(link({ status: 'revoked' }))).toBe(false)
-    expect(isFeedbackLinkLive(null)).toBe(false)
   })
 })
 

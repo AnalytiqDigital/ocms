@@ -16,7 +16,6 @@ from app.api.v1 import (
     legacy,
     nominations,
     officers,
-    public_feedback,
     reports,
     settings,
     tasks,
@@ -36,7 +35,6 @@ api_router.include_router(assignments.router)
 api_router.include_router(attendance.router)
 api_router.include_router(feedback.router)
 api_router.include_router(grades.router)
-api_router.include_router(public_feedback.router)
 api_router.include_router(legacy.router)
 api_router.include_router(gaps.router)
 api_router.include_router(settings.router)
