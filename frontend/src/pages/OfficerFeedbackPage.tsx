@@ -64,7 +64,6 @@ export function OfficerFeedbackPage() {
     message: string
     status: number
   } | null>(null)
-  const [attempt, setAttempt] = useState(0)
   const [taskRefresh, setTaskRefresh] = useState(0)
 
   const [answers, setAnswers] = useState<AnswerState>({})
@@ -141,7 +140,7 @@ export function OfficerFeedbackPage() {
           }
         })
       return () => controller.abort()
-  }, [selectedRequestId, attempt])
+  }, [selectedRequestId])
 
   function updateAnswer(questionId: string, patch: QuestionAnswer) {
     setAnswers((current) => ({

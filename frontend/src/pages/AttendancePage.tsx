@@ -743,7 +743,6 @@ export function AttendancePage() {
                   <tbody className="divide-y divide-cream-200 bg-white">
                     {data.items.map((record, index) => {
                       const grade = grades[record.assignment_id] ?? null
-                      const link = record.feedback
                       const canGrade =
                         canManageGrades && gradeIsRecordable(record.completion_status)
                       return (

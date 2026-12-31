@@ -12,13 +12,13 @@ import {
 
 import { BrandMark } from '@/components/BrandMark'
 import { ApiError } from '@/lib/api'
-import { publicFeedbackApi } from '@/lib/assessment'
+import { feedbackApi } from '@/lib/assessment'
 import { formatDateTime } from '@/lib/format'
 import type {
   FeedbackQuestion,
-  PublicFeedbackAnswer,
-  PublicFeedbackForm,
-  PublicFeedbackReceipt,
+  FeedbackAnswerInput,
+  FeedbackSubmissionReceipt,
+  OfficerFeedbackForm,
 } from '@/types/assessment'
 
 type QuestionAnswer = {
@@ -55,7 +55,7 @@ function validateAnswers(
 export function PublicFeedbackPage() {
   const { token = '' } = useParams<{ token: string }>()
 
-  const [form, setForm] = useState<PublicFeedbackForm | null>(null)
+  const [form, setForm] = useState<OfficerFeedbackForm | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<{
     message: string
@@ -67,7 +67,7 @@ export function PublicFeedbackPage() {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const [receipt, setReceipt] = useState<PublicFeedbackReceipt | null>(null)
+  const [receipt, setReceipt] = useState<FeedbackSubmissionReceipt | null>(null)
 
   useEffect(() => {
     if (!token) {
@@ -81,8 +81,8 @@ export function PublicFeedbackPage() {
     const controller = new AbortController()
     setLoading(true)
     setLoadError(null)
-    publicFeedbackApi
-      .get(token, controller.signal)
+    feedbackApi
+      .myForm(token, controller.signal)
       .then((response) => {
         setForm(response)
       })
@@ -140,7 +140,7 @@ export function PublicFeedbackPage() {
       return
     }
 
-    const payload: PublicFeedbackAnswer[] = []
+    const payload: FeedbackAnswerInput[] = []
     for (const question of form.questions) {
       const answer = answers[question.id] ?? {}
       if (question.type === 'rating' && answer.rating !== undefined) {
@@ -157,7 +157,7 @@ export function PublicFeedbackPage() {
 
     setSubmitting(true)
     try {
-      const result = await publicFeedbackApi.submit(token, payload)
+      const result = await feedbackApi.submitMine(token, payload)
       setReceipt(result)
     } catch (requestError) {
       setSubmitError(
