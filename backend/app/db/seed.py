@@ -25,6 +25,7 @@ from app.db.session import SessionLocal, engine
 from app.models.rbac import Permission, Role
 from app.models.settings import SystemSettings
 from app.models.user import User
+from app.schemas.user import validate_password_strength
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +43,8 @@ class SeedSummary:
     progression_rules: int
     admin_created: bool
     admin_email: str
+    second_admin_created: bool
+    second_admin_email: str | None
 
 
 async def seed_database(
@@ -52,6 +55,8 @@ async def seed_database(
     admin_first_name: str | None = None,
     admin_last_name: str | None = None,
     admin_rank: str | None = None,
+    second_admin_email: str | None = None,
+    second_admin_password: str | None = None,
 ) -> SeedSummary:
     settings = get_settings()
 
@@ -117,6 +122,72 @@ async def seed_database(
         admin.roles = [roles_by_code[RoleCode.SUPER_ADMIN.value]]
         session.add(admin)
 
+    configured_second_email = (
+        second_admin_email
+        if second_admin_email is not None
+        else (
+            str(settings.seed_second_super_admin_email)
+            if settings.seed_second_super_admin_email is not None
+            else None
+        )
+    )
+    configured_second_password = (
+        second_admin_password
+        if second_admin_password is not None
+        else (
+            settings.seed_second_super_admin_password.get_secret_value()
+            if settings.seed_second_super_admin_password is not None
+            else None
+        )
+    )
+    if (configured_second_email is None) != (
+        configured_second_password is None
+    ):
+        raise ValueError(
+            "Configure both second super administrator email and password."
+        )
+
+    second_admin_created = False
+    normalised_second_email = (
+        configured_second_email.strip().lower()
+        if configured_second_email is not None
+        else None
+    )
+    if normalised_second_email is not None:
+        if normalised_second_email == email:
+            raise ValueError(
+                "The second super administrator must use a different email."
+            )
+        assert configured_second_password is not None
+        password = validate_password_strength(configured_second_password)
+        existing_second_admin = await session.scalar(
+            select(User)
+            .where(func.lower(User.email) == normalised_second_email)
+            .options(selectinload(User.roles))
+        )
+        if existing_second_admin is not None:
+            if RoleCode.SUPER_ADMIN.value not in existing_second_admin.role_codes:
+                raise ValueError(
+                    "The second super administrator email already belongs to "
+                    "a non-super-admin account."
+                )
+            if not existing_second_admin.is_active:
+                raise ValueError(
+                    "The configured second super administrator account is inactive."
+                )
+        else:
+            second_admin = User(
+                email=normalised_second_email,
+                password_hash=hash_password(password),
+                first_name="Second",
+                last_name="Administrator",
+                rank=settings.seed_super_admin_rank,
+                is_active=True,
+            )
+            second_admin.roles = [roles_by_code[RoleCode.SUPER_ADMIN.value]]
+            session.add(second_admin)
+            second_admin_created = True
+
     if await session.get(SystemSettings, 1) is None:
         session.add(
             SystemSettings(
@@ -140,6 +211,8 @@ async def seed_database(
         progression_rules=progression_rules,
         admin_created=admin_created,
         admin_email=email,
+        second_admin_created=second_admin_created,
+        second_admin_email=normalised_second_email,
     )
 
 
@@ -169,6 +242,9 @@ async def main() -> None:
         print(f"Super administrator created: {summary.admin_email}")
     else:
         print(f"Super administrator already exists: {summary.admin_email}")
+    if summary.second_admin_email is not None:
+        state = "created" if summary.second_admin_created else "already exists"
+        print(f"Second super administrator {state}: {summary.second_admin_email}")
 
 
 if __name__ == "__main__":

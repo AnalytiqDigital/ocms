@@ -124,3 +124,78 @@ async def test_seed_is_idempotent(
     assert role_count == 7
     assert permission_count == len(PERMISSION_CATALOG)
     assert user_count == 1
+
+
+async def test_seed_creates_second_super_admin_once(
+    seeded_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    email = "second-admin@ocms.example.com"
+    password = "SecondAdmin@2026"
+
+    async with seeded_factory() as session:
+        first_summary = await seed_database(
+            session,
+            admin_email=TEST_ADMIN_EMAIL,
+            admin_password=TEST_ADMIN_PASSWORD,
+            second_admin_email=email,
+            second_admin_password=password,
+        )
+
+    async with seeded_factory() as session:
+        second_summary = await seed_database(
+            session,
+            admin_email=TEST_ADMIN_EMAIL,
+            admin_password=TEST_ADMIN_PASSWORD,
+            second_admin_email=email,
+            second_admin_password=password,
+        )
+        user = await session.scalar(
+            select(User)
+            .where(User.email == email)
+            .options(selectinload(User.roles))
+        )
+        user_count = await session.scalar(select(func.count()).select_from(User))
+
+    assert first_summary.second_admin_created is True
+    assert second_summary.second_admin_created is False
+    assert user is not None
+    assert RoleCode.SUPER_ADMIN.value in user.role_codes
+    assert user.password_hash.startswith("$argon2")
+    assert user_count == 2
+
+
+async def test_seed_does_not_promote_existing_regular_user(
+    seeded_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    email = "existing-user@ocms.example.com"
+    async with seeded_factory() as session:
+        role = await session.scalar(
+            select(Role)
+            .where(Role.code == RoleCode.OFFICER.value)
+            .options(selectinload(Role.permissions))
+        )
+        assert role is not None
+        session.add(
+            User(
+                email=email,
+                password_hash="$argon2-test",
+                first_name="Existing",
+                last_name="User",
+                roles=[role],
+            )
+        )
+        await session.commit()
+
+    async with seeded_factory() as session:
+        try:
+            await seed_database(
+                session,
+                admin_email=TEST_ADMIN_EMAIL,
+                admin_password=TEST_ADMIN_PASSWORD,
+                second_admin_email=email,
+                second_admin_password="SecondAdmin@2026",
+            )
+        except ValueError as error:
+            assert "non-super-admin" in str(error)
+        else:
+            raise AssertionError("A regular account must not be promoted.")

@@ -109,6 +109,8 @@ class Settings(BaseSettings):
     seed_super_admin_first_name: str = "System"
     seed_super_admin_last_name: str = "Administrator"
     seed_super_admin_rank: str = "Colonel"
+    seed_second_super_admin_email: EmailStr | None = None
+    seed_second_super_admin_password: SecretStr | None = None
 
     @model_validator(mode="after")
     def validate_smtp_transport(self) -> "Settings":
